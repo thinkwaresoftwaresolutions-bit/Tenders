@@ -1,0 +1,841 @@
+import {
+  collection,
+  doc,
+  addDoc,
+  updateDoc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  onSnapshot,
+  runTransaction,
+  writeBatch,
+  serverTimestamp,
+  arrayUnion,
+} from "firebase/firestore";
+import { db, isFirebaseConfigured } from "@/lib/firebase";
+import { TENDER_STATUS, EMD_STATUS, USER_ROLES } from "@/constants/tenderConstants";
+import { uploadFileToStorage, deleteFileFromStorage } from "@/services/storageService";
+import { logActivity } from "@/services/activityService";
+import { createNotification } from "@/services/notificationService";
+import { buildRecordPartnerFields } from "@/services/partnerService";
+import {
+  deleteLocalDoc,
+  getLocalDoc,
+  insertLocalDoc,
+  nextLocalTenderId,
+  computeNextTenderUniqueId,
+  readCollection,
+  subscribeLocalCollection,
+  updateLocalDoc,
+} from "@/lib/localDb";
+
+const COLLECTION = "tenders";
+
+export function filterTendersForUser(tenders, userProfile) {
+  if (!userProfile) return [];
+  if (userProfile.role === USER_ROLES.ADMIN || userProfile.role === USER_ROLES.MANAGER) {
+    return tenders;
+  }
+  const uid = userProfile.uid || userProfile.id;
+  const assignedFirms = userProfile.assignedFirmIds || [];
+  const assignedDepts = userProfile.assignedDepartmentIds || [];
+  if (assignedFirms.length === 0 && assignedDepts.length === 0) {
+    return tenders;
+  }
+
+  return tenders.filter((t) => {
+    if (t.createdBy === uid) return true;
+    if (Array.isArray(t.assignedUserIds) && t.assignedUserIds.includes(uid)) return true;
+    if (assignedFirms.length > 0 && assignedFirms.includes(t.firmId)) return true;
+    if (assignedDepts.length > 0 && assignedDepts.includes(t.departmentId)) return true;
+    return false;
+  });
+}
+
+export async function generateNextTenderUniqueId() {
+  if (!isFirebaseConfigured || !db) {
+    return nextLocalTenderId();
+  }
+  const snap = await getDocs(collection(db, COLLECTION));
+  const items = snap.docs.map((d) => d.data());
+  return computeNextTenderUniqueId(items);
+}
+
+export async function getAllTenders() {
+  if (!isFirebaseConfigured || !db) {
+    return readCollection(COLLECTION);
+  }
+  const q = query(collection(db, COLLECTION), orderBy("createdAt", "desc"));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+export async function getTenderById(id) {
+  if (!id) return null;
+  if (!isFirebaseConfigured || !db) {
+    return getLocalDoc(COLLECTION, id);
+  }
+  const snap = await getDoc(doc(db, COLLECTION, id));
+  if (!snap.exists()) return null;
+  return { id: snap.id, ...snap.data() };
+}
+
+export function subscribeToTenders(callback, statusFilter = null) {
+  if (!isFirebaseConfigured || !db) {
+    return subscribeLocalCollection(COLLECTION, (items) => {
+      const filtered = statusFilter ? items.filter((t) => t.status === statusFilter) : items;
+      callback(filtered);
+    });
+  }
+
+  const q = query(collection(db, COLLECTION), orderBy("createdAt", "desc"));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      callback(statusFilter ? items.filter((t) => t.status === statusFilter) : items);
+    },
+    (err) => {
+      console.warn("Tenders listener error:", err?.message || err);
+      callback([]);
+    }
+  );
+}
+
+export async function createTender(data, file, user) {
+  const uniqueId = data.uniqueId?.trim() || (await generateNextTenderUniqueId());
+
+  if (!isFirebaseConfigured || !db) {
+    const dup = readCollection(COLLECTION).find((t) => t.uniqueId === uniqueId);
+    if (dup) throw new Error(`Tender ID ${uniqueId} already exists.`);
+  } else {
+    const dupQ = query(collection(db, COLLECTION), where("uniqueId", "==", uniqueId));
+    const dupSnap = await getDocs(dupQ);
+    if (!dupSnap.empty) {
+      throw new Error(`Tender ID ${uniqueId} already exists.`);
+    }
+  }
+
+  let docMeta = { documentUrl: "", documentPath: "", documentName: "" };
+  if (file) {
+    const uploaded = await uploadFileToStorage(file, `tenders/${uniqueId}/tender_doc`);
+    docMeta = {
+      documentUrl: uploaded.url,
+      documentPath: uploaded.path,
+      documentName: uploaded.name,
+    };
+  }
+
+  const payload = {
+    uniqueId,
+    tenderNumber: data.tenderNumber.trim(),
+    firmId: data.firmId,
+    firmName: data.firmName,
+    ...buildRecordPartnerFields(data),
+    location: data.location.trim(),
+    departmentId: data.departmentId,
+    departmentName: data.departmentName,
+    workTypeId: data.workTypeId,
+    workTypeName: data.workTypeName,
+    emdAmount: Number(data.emdAmount || 0),
+    tenderValue: Number(data.tenderValue || 0),
+    tenderStartDate: data.tenderStartDate || "",
+    tenderEndDate: data.tenderEndDate || "",
+    ...docMeta,
+    remarks: (data.remarks || "").trim(),
+    status: TENDER_STATUS.TENDER_SEARCH,
+    readyDate: "",
+    readyRemarks: "",
+    fillingDate: "",
+    submissionDate: "",
+    filledBy: "",
+    submissionRemarks: "",
+    submissionReceiptUrl: "",
+    submissionReceiptPath: "",
+    submissionReceiptName: "",
+    supportingDocs: [],
+    resultDate: "",
+    resultRemarks: "",
+    billingCount: 0,
+    assignedUserIds: data.assignedUserIds || (user?.uid ? [user.uid] : []),
+    createdBy: user?.uid || "",
+    createdByName: user?.name || user?.email || "User",
+  };
+
+  let createdId = "";
+  if (!isFirebaseConfigured || !db) {
+    const created = insertLocalDoc(COLLECTION, payload);
+    createdId = created.id;
+  } else {
+    const ref = await addDoc(collection(db, COLLECTION), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    createdId = ref.id;
+  }
+
+  await logActivity({
+    tenderId: createdId,
+    tenderUniqueId: uniqueId,
+    tenderNumber: payload.tenderNumber,
+    previousStatus: "",
+    newStatus: TENDER_STATUS.TENDER_SEARCH,
+    actionName: "Tender Created",
+    actionDate: new Date().toISOString().slice(0, 10),
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: payload.remarks || "Created in Tender Fight (Bid Award)",
+  });
+
+  await createNotification({
+    type: "TENDER_ADDED",
+    title: "New Tender Added",
+    message: `${uniqueId} (${payload.tenderNumber}) added for ${payload.firmName}.`,
+    tenderId: createdId,
+    tenderUniqueId: uniqueId,
+    link: `/tenders?id=${createdId}`,
+    targetRoles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER],
+    targetUserIds: payload.assignedUserIds,
+    firmId: payload.firmId,
+    departmentId: payload.departmentId,
+    createdBy: user?.uid || "",
+  });
+
+  return { id: createdId, ...payload };
+}
+
+export async function updateTender(tender, data, file, user) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+
+  let docMeta = {
+    documentUrl: tender.documentUrl || "",
+    documentPath: tender.documentPath || "",
+    documentName: tender.documentName || "",
+  };
+
+  if (file) {
+    if (tender.documentPath) {
+      await deleteFileFromStorage(tender.documentPath);
+    }
+    const uploaded = await uploadFileToStorage(file, `tenders/${tender.uniqueId}/tender_doc`);
+    docMeta = {
+      documentUrl: uploaded.url,
+      documentPath: uploaded.path,
+      documentName: uploaded.name,
+    };
+  }
+
+  const updates = {
+    tenderNumber: data.tenderNumber.trim(),
+    firmId: data.firmId,
+    firmName: data.firmName,
+    ...buildRecordPartnerFields(data),
+    location: data.location.trim(),
+    departmentId: data.departmentId,
+    departmentName: data.departmentName,
+    workTypeId: data.workTypeId,
+    workTypeName: data.workTypeName,
+    emdAmount: Number(data.emdAmount || 0),
+    tenderValue: Number(data.tenderValue || 0),
+    tenderStartDate: data.tenderStartDate ?? tender.tenderStartDate ?? "",
+    tenderEndDate: data.tenderEndDate ?? tender.tenderEndDate ?? "",
+    ...docMeta,
+    remarks: (data.remarks || "").trim(),
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    updateLocalDoc(COLLECTION, tender.id, updates);
+  } else {
+    await updateDoc(doc(db, COLLECTION, tender.id), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: updates.tenderNumber,
+    previousStatus: tender.status,
+    newStatus: tender.status,
+    actionName: "Tender Details Updated",
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: "Updated tender information",
+  });
+}
+
+export async function deleteTender(tender, user) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+  const isUserAdmin = user?.role === USER_ROLES.ADMIN;
+  if (!isUserAdmin && tender.status !== TENDER_STATUS.TENDER_SEARCH) {
+    throw new Error("Only Admin can delete a tender that has entered workflow stages.");
+  }
+
+  for (const path of [
+    tender.documentPath,
+    tender.runDocumentPath,
+    tender.submissionReceiptPath,
+  ]) {
+    if (path) {
+      await deleteFileFromStorage(path).catch(() => {});
+    }
+  }
+
+  const linkedCollections = [
+    "billingRecords",
+    "emdRecords",
+    "tenderRules",
+    "billReportSheets",
+    "notifications",
+  ];
+
+  if (!isFirebaseConfigured || !db) {
+    linkedCollections.forEach((colName) => {
+      readCollection(colName)
+        .filter((item) => item.tenderId === tender.id)
+        .forEach((item) => deleteLocalDoc(colName, item.id));
+    });
+    deleteLocalDoc(COLLECTION, tender.id);
+  } else {
+    const batch = writeBatch(db);
+    for (const colName of linkedCollections) {
+      const linkedSnap = await getDocs(
+        query(collection(db, colName), where("tenderId", "==", tender.id))
+      );
+      linkedSnap.docs.forEach((d) => batch.delete(d.ref));
+    }
+    batch.delete(doc(db, COLLECTION, tender.id));
+    await batch.commit();
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: tender.tenderNumber,
+    previousStatus: tender.status,
+    newStatus: "DELETED",
+    actionName: "Tender Deleted",
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: `Deleted from ${tender.status}`,
+  });
+}
+
+export async function bulkMoveToReady(tenders, { readyDate, remarks }, user) {
+  const eligible = tenders.filter((t) => t.status === TENDER_STATUS.TENDER_SEARCH);
+  if (eligible.length === 0) {
+    throw new Error("Selected tenders are no longer in Tender Fight (Bid Award).");
+  }
+
+  if (!isFirebaseConfigured || !db) {
+    eligible.forEach((tender) => {
+      updateLocalDoc(COLLECTION, tender.id, {
+        status: TENDER_STATUS.TENDER_READY,
+        readyDate,
+        readyRemarks: (remarks || "").trim(),
+      });
+    });
+  } else {
+    const batch = writeBatch(db);
+    for (const tender of eligible) {
+      batch.update(doc(db, COLLECTION, tender.id), {
+        status: TENDER_STATUS.TENDER_READY,
+        readyDate,
+        readyRemarks: (remarks || "").trim(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+
+  await Promise.all(
+    eligible.map(async (tender) => {
+      await logActivity({
+        tenderId: tender.id,
+        tenderUniqueId: tender.uniqueId,
+        tenderNumber: tender.tenderNumber,
+        previousStatus: TENDER_STATUS.TENDER_SEARCH,
+        newStatus: TENDER_STATUS.TENDER_READY,
+        actionName: "Moved to Tender Ready",
+        actionDate: readyDate,
+        performedBy: user?.uid || "",
+        performedByName: user?.name || user?.email || "User",
+        remarks: (remarks || "").trim(),
+      });
+      await createNotification({
+        type: "TENDER_READY",
+        title: "Tender Moved to Ready",
+        message: `${tender.uniqueId} (${tender.tenderNumber}) moved to Tender Ready.`,
+        tenderId: tender.id,
+        tenderUniqueId: tender.uniqueId,
+        link: "/tender-ready",
+        targetRoles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER],
+        targetUserIds: tender.assignedUserIds || [],
+        firmId: tender.firmId,
+        departmentId: tender.departmentId,
+        createdBy: user?.uid || "",
+      });
+    })
+  );
+
+  return eligible.length;
+}
+
+export async function bulkMoveToFill(tenders, { fillingDate, remarks }, user) {
+  const eligible = tenders.filter((t) => t.status === TENDER_STATUS.TENDER_READY);
+  if (eligible.length === 0) {
+    throw new Error("Selected tenders are no longer in Tender Ready.");
+  }
+
+  if (!isFirebaseConfigured || !db) {
+    eligible.forEach((tender) => {
+      updateLocalDoc(COLLECTION, tender.id, {
+        status: TENDER_STATUS.TENDER_FILL,
+        fillingDate,
+        submissionRemarks: (remarks || "").trim() || tender.submissionRemarks || "",
+      });
+    });
+  } else {
+    const batch = writeBatch(db);
+    for (const tender of eligible) {
+      batch.update(doc(db, COLLECTION, tender.id), {
+        status: TENDER_STATUS.TENDER_FILL,
+        fillingDate,
+        submissionRemarks: (remarks || "").trim() || tender.submissionRemarks || "",
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+
+  await Promise.all(
+    eligible.map(async (tender) => {
+      await logActivity({
+        tenderId: tender.id,
+        tenderUniqueId: tender.uniqueId,
+        tenderNumber: tender.tenderNumber,
+        previousStatus: TENDER_STATUS.TENDER_READY,
+        newStatus: TENDER_STATUS.TENDER_FILL,
+        actionName: "Moved to Tender Fill",
+        actionDate: fillingDate,
+        performedBy: user?.uid || "",
+        performedByName: user?.name || user?.email || "User",
+        remarks: (remarks || "").trim(),
+      });
+      await createNotification({
+        type: "TENDER_FILL",
+        title: "Tender Moved to Fill",
+        message: `${tender.uniqueId} (${tender.tenderNumber}) moved to Tender Fill.`,
+        tenderId: tender.id,
+        tenderUniqueId: tender.uniqueId,
+        link: "/tender-fill",
+        targetRoles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER],
+        targetUserIds: tender.assignedUserIds || [],
+        firmId: tender.firmId,
+        departmentId: tender.departmentId,
+        createdBy: user?.uid || "",
+      });
+    })
+  );
+
+  return eligible.length;
+}
+
+export async function updateTenderFillDetails(
+  tender,
+  { fillingDate, submissionDate, filledBy, submissionRemarks },
+  receiptFile,
+  supportingFiles,
+  user
+) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+
+  let receiptMeta = {
+    submissionReceiptUrl: tender.submissionReceiptUrl || "",
+    submissionReceiptPath: tender.submissionReceiptPath || "",
+    submissionReceiptName: tender.submissionReceiptName || "",
+  };
+
+  if (receiptFile) {
+    if (tender.submissionReceiptPath) {
+      await deleteFileFromStorage(tender.submissionReceiptPath);
+    }
+    const uploaded = await uploadFileToStorage(receiptFile, `tenders/${tender.uniqueId}/submission_receipt`);
+    receiptMeta = {
+      submissionReceiptUrl: uploaded.url,
+      submissionReceiptPath: uploaded.path,
+      submissionReceiptName: uploaded.name,
+    };
+  }
+
+  const uploadedSupport = [];
+  if (supportingFiles && supportingFiles.length > 0) {
+    for (const f of supportingFiles) {
+      const up = await uploadFileToStorage(f, `tenders/${tender.uniqueId}/supporting_docs`);
+      uploadedSupport.push(up);
+    }
+  }
+
+  const updatePayload = {
+    fillingDate: fillingDate || "",
+    submissionDate: submissionDate || "",
+    filledBy: (filledBy || "").trim(),
+    submissionRemarks: (submissionRemarks || "").trim(),
+    ...receiptMeta,
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    if (uploadedSupport.length > 0) {
+      updatePayload.supportingDocs = [...(tender.supportingDocs || []), ...uploadedSupport];
+    }
+    updateLocalDoc(COLLECTION, tender.id, updatePayload);
+  } else {
+    if (uploadedSupport.length > 0) {
+      updatePayload.supportingDocs = arrayUnion(...uploadedSupport);
+    }
+    await updateDoc(doc(db, COLLECTION, tender.id), {
+      ...updatePayload,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: tender.tenderNumber,
+    previousStatus: tender.status,
+    newStatus: tender.status,
+    actionName: "Submission Details Updated",
+    actionDate: submissionDate || fillingDate || new Date().toISOString().slice(0, 10),
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: (submissionRemarks || "").trim() || `Filled by ${filledBy || "User"}`,
+  });
+}
+
+export function getSplitUniqueIds(baseUniqueId, count = 1) {
+  const n = Math.max(1, Math.min(26, Math.floor(Number(count) || 1)));
+  if (n <= 1) return [baseUniqueId];
+  return Array.from({ length: n }, (_, idx) => {
+    const letter = String.fromCharCode(65 + idx);
+    return `${baseUniqueId}${letter}`;
+  });
+}
+
+export async function markTenderReceiveRun(
+  tender,
+  {
+    resultDate,
+    tenderStartDate,
+    tenderEndDate,
+    noOfBills = 1,
+    remarks,
+    tntInformation,
+    tntXyz,
+    tntFirmPercent,
+    tntXyzPercent,
+    tntFirmAmount,
+    tntXyzAmount,
+    deptHeadName,
+    deptHeadMobile,
+    tenderHeadName,
+    tenderHeadMobile,
+    fieldWorkHeadName,
+    fieldWorkHeadMobile,
+    companySupervisorName,
+    companySupervisorMobile,
+    runDocumentFile = null,
+  },
+  user
+) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+
+  const billCount = Math.max(1, Math.min(26, Math.floor(Number(noOfBills) || 1)));
+  const baseUniqueId = tender.baseUniqueId || tender.uniqueId;
+  const splitUniqueIds = getSplitUniqueIds(baseUniqueId, billCount);
+
+  let runDocMeta = {};
+  if (runDocumentFile) {
+    const uploaded = await uploadFileToStorage(
+      runDocumentFile,
+      `tenders/${baseUniqueId}/run_doc`
+    );
+    runDocMeta = {
+      runDocumentUrl: uploaded.url,
+      runDocumentPath: uploaded.path,
+      runDocumentName: uploaded.name,
+      ...(tender.documentUrl
+        ? {}
+        : {
+            documentUrl: uploaded.url,
+            documentPath: uploaded.path,
+            documentName: uploaded.name,
+          }),
+    };
+  }
+
+  const dateUpdates = {
+    tenderStartDate: tenderStartDate || tender.tenderStartDate || "",
+    tenderEndDate: tenderEndDate || tender.tenderEndDate || "",
+    tntInformation: (tntInformation ?? tender.tntInformation ?? tender.firmName ?? "").trim(),
+    tntXyz: (tntXyz ?? tender.tntXyz ?? "").trim(),
+    tntFirmPercent: Number(tntFirmPercent ?? tender.tntFirmPercent ?? 70),
+    tntXyzPercent: Number(tntXyzPercent ?? tender.tntXyzPercent ?? 30),
+    tntFirmAmount: Number(
+      tntFirmAmount ??
+        tender.tntFirmAmount ??
+        ((Number(tender.tenderValue || 0) *
+          Number(tntFirmPercent ?? tender.tntFirmPercent ?? 70)) /
+          100)
+    ),
+    tntXyzAmount: Number(
+      tntXyzAmount ??
+        tender.tntXyzAmount ??
+        ((Number(tender.tenderValue || 0) *
+          Number(tntXyzPercent ?? tender.tntXyzPercent ?? 30)) /
+          100)
+    ),
+    deptHeadName: (deptHeadName ?? tender.deptHeadName ?? "").trim(),
+    deptHeadMobile: (deptHeadMobile ?? tender.deptHeadMobile ?? "").trim(),
+    tenderHeadName: (tenderHeadName ?? tender.tenderHeadName ?? "").trim(),
+    tenderHeadMobile: (tenderHeadMobile ?? tender.tenderHeadMobile ?? "").trim(),
+    fieldWorkHeadName: (fieldWorkHeadName ?? tender.fieldWorkHeadName ?? "").trim(),
+    fieldWorkHeadMobile: (fieldWorkHeadMobile ?? tender.fieldWorkHeadMobile ?? "").trim(),
+    companySupervisorName: (companySupervisorName ?? tender.companySupervisorName ?? "").trim(),
+    companySupervisorMobile: (companySupervisorMobile ?? tender.companySupervisorMobile ?? "").trim(),
+  };
+
+  const commonRunFields = {
+    status: TENDER_STATUS.TENDER_RECEIVE_RUN,
+    resultDate,
+    ...dateUpdates,
+    ...runDocMeta,
+    resultRemarks: (remarks || "").trim(),
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    const current = getLocalDoc(COLLECTION, tender.id);
+    if (!current || current.status !== TENDER_STATUS.TENDER_FILL) {
+      throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+    }
+    const firstSplitMeta =
+      billCount > 1
+        ? {
+            uniqueId: splitUniqueIds[0],
+            baseUniqueId,
+            billSplitIndex: 1,
+            billSplitTotal: billCount,
+          }
+        : {};
+    updateLocalDoc(COLLECTION, tender.id, {
+      ...commonRunFields,
+      ...firstSplitMeta,
+    });
+    if (billCount > 1) {
+      const cloneSource = { ...current };
+      delete cloneSource.id;
+      for (let i = 1; i < splitUniqueIds.length; i++) {
+        insertLocalDoc(COLLECTION, {
+          ...cloneSource,
+          ...commonRunFields,
+          uniqueId: splitUniqueIds[i],
+          baseUniqueId,
+          parentTenderId: tender.id,
+          billSplitIndex: i + 1,
+          billSplitTotal: billCount,
+          billingCount: 0,
+          lastBillingMonth: "",
+        });
+      }
+    }
+  } else {
+    await runTransaction(db, async (transaction) => {
+      const tRef = doc(db, COLLECTION, tender.id);
+      const snap = await transaction.get(tRef);
+      if (!snap.exists()) throw new Error("Tender not found.");
+      const sourceData = snap.data();
+      if (sourceData.status !== TENDER_STATUS.TENDER_FILL) {
+        throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+      }
+      const firstSplitMeta =
+        billCount > 1
+          ? {
+              uniqueId: splitUniqueIds[0],
+              baseUniqueId,
+              billSplitIndex: 1,
+              billSplitTotal: billCount,
+            }
+          : {};
+      transaction.update(tRef, {
+        ...commonRunFields,
+        ...firstSplitMeta,
+        updatedAt: serverTimestamp(),
+      });
+      if (billCount > 1) {
+        for (let i = 1; i < splitUniqueIds.length; i++) {
+          const childRef = doc(collection(db, COLLECTION));
+          transaction.set(childRef, {
+            ...sourceData,
+            ...commonRunFields,
+            uniqueId: splitUniqueIds[i],
+            baseUniqueId,
+            parentTenderId: tender.id,
+            billSplitIndex: i + 1,
+            billSplitTotal: billCount,
+            billingCount: 0,
+            lastBillingMonth: "",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    });
+  }
+
+  const createdSummary = splitUniqueIds.join(", ");
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: splitUniqueIds[0],
+    tenderNumber: tender.tenderNumber,
+    previousStatus: TENDER_STATUS.TENDER_FILL,
+    newStatus: TENDER_STATUS.TENDER_RECEIVE_RUN,
+    actionName:
+      billCount > 1
+        ? `Tender Result: Tender Run (${billCount} Bills: ${createdSummary})`
+        : "Tender Result: Tender Run",
+    actionDate: resultDate,
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: (remarks || "").trim(),
+  });
+
+  await createNotification({
+    type: "TENDER_RESULT_WIN",
+    title: "Tender Awarded / Running",
+    message:
+      billCount > 1
+        ? `${createdSummary} (${tender.tenderNumber}) created in Tender Run.`
+        : `${tender.uniqueId} (${tender.tenderNumber}) marked as Tender Run.`,
+    tenderId: tender.id,
+    tenderUniqueId: splitUniqueIds[0],
+    link: "/tender-receive",
+    targetRoles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER],
+    targetUserIds: tender.assignedUserIds || [],
+    firmId: tender.firmId,
+    departmentId: tender.departmentId,
+    createdBy: user?.uid || "",
+  });
+}
+
+export async function markTenderNotReceive(tender, { resultDate, remarks }, user) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+
+  const emdPayload = {
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: tender.tenderNumber,
+    firmId: tender.firmId,
+    firmName: tender.firmName,
+    ...buildRecordPartnerFields(tender),
+    departmentId: tender.departmentId,
+    departmentName: tender.departmentName,
+    tenderStatus: TENDER_STATUS.TENDER_NOT_RECEIVE,
+    emdAmount: Number(tender.emdAmount || 0),
+    status: EMD_STATUS.EMD_PENDING,
+    applicationDate: "",
+    applicationRefNumber: "",
+    applicationDocUrl: "",
+    applicationDocPath: "",
+    applicationDocName: "",
+    applicationRemarks: "",
+    receivedDate: "",
+    receivedAmount: 0,
+    remainingAmount: Number(tender.emdAmount || 0),
+    paymentRefNumber: "",
+    receiptUrl: "",
+    receiptPath: "",
+    receiptName: "",
+    receiveRemarks: "",
+    assignedUserIds: tender.assignedUserIds || [],
+    createdBy: user?.uid || "",
+    createdByName: user?.name || user?.email || "User",
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    const current = getLocalDoc(COLLECTION, tender.id);
+    if (!current || current.status !== TENDER_STATUS.TENDER_FILL) {
+      throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+    }
+    updateLocalDoc(COLLECTION, tender.id, {
+      status: TENDER_STATUS.TENDER_NOT_RECEIVE,
+      resultDate,
+      resultRemarks: (remarks || "").trim(),
+    });
+    const hasEmd = readCollection("emdRecords").some((e) => e.tenderId === tender.id);
+    if (!hasEmd) {
+      insertLocalDoc("emdRecords", emdPayload);
+    }
+  } else {
+    const existingEmdQ = query(collection(db, "emdRecords"), where("tenderId", "==", tender.id));
+    const existingEmdSnap = await getDocs(existingEmdQ);
+
+    await runTransaction(db, async (transaction) => {
+      const tRef = doc(db, COLLECTION, tender.id);
+      const snap = await transaction.get(tRef);
+      if (!snap.exists()) throw new Error("Tender not found.");
+      const currentStatus = snap.data().status;
+      if (currentStatus !== TENDER_STATUS.TENDER_FILL) {
+        throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+      }
+
+      transaction.update(tRef, {
+        status: TENDER_STATUS.TENDER_NOT_RECEIVE,
+        resultDate,
+        resultRemarks: (remarks || "").trim(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (existingEmdSnap.empty) {
+        const emdRef = doc(collection(db, "emdRecords"));
+        transaction.set(emdRef, {
+          ...emdPayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: tender.tenderNumber,
+    previousStatus: TENDER_STATUS.TENDER_FILL,
+    newStatus: TENDER_STATUS.TENDER_NOT_RECEIVE,
+    actionName: "Tender Result: Fight (Not Award) (EMD Tracking Created)",
+    actionDate: resultDate,
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: (remarks || "").trim(),
+  });
+
+  await createNotification({
+    type: "TENDER_RESULT_LOST",
+    title: "Tender Not Awarded",
+    message: `${tender.uniqueId} (${tender.tenderNumber}) marked as Tender Fight (Not Award). EMD refund tracking created.`,
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    link: "/tender-not-receive",
+    targetRoles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER],
+    targetUserIds: tender.assignedUserIds || [],
+    firmId: tender.firmId,
+    departmentId: tender.departmentId,
+    createdBy: user?.uid || "",
+  });
+}

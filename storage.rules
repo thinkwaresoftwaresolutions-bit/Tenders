@@ -1,0 +1,30 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidUpload() {
+      return request.resource != null && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    match /tenders/{tenderId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidUpload();
+      allow delete: if isSignedIn();
+    }
+
+    match /bills/{tenderId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidUpload();
+      allow delete: if isSignedIn();
+    }
+
+    match /emd/{tenderId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidUpload();
+      allow delete: if isSignedIn();
+    }
+  }
+}

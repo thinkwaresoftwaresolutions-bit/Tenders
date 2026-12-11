@@ -1,0 +1,1272 @@
+"use client";
+
+import { useState, useEffect, useMemo, Suspense } from "react";
+import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
+import {
+  Receipt,
+  Search,
+  FileText,
+  Eye,
+  ArrowRight,
+  Calendar,
+  Check,
+} from "lucide-react";
+import { DashboardShell } from "@/components/layout/DashboardShell";
+import {
+  useHubContext,
+  matchesHubContext,
+} from "@/components/layout/PageContextBar";
+import { Modal } from "@/components/common/Modal";
+import {
+  TenderBillReportButton,
+  TenderBillReportModal,
+} from "@/components/common/TenderBillReportModal";
+import {
+  TenderLedgerButton,
+  TenderLedgerModal,
+} from "@/components/common/TenderLedgerModal";
+import { StatusBadge } from "@/components/common/StatusBadge";
+import { EmptyState } from "@/components/common/EmptyState";
+import { LoadingSpinner } from "@/components/common/LoadingSpinner";
+import { Pagination } from "@/components/common/Pagination";
+import { BillReceiveTable } from "@/components/bills/BillReceiveTable";
+import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/contexts/ToastContext";
+import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
+import {
+  subscribeToBillingRecords,
+  moveBillToCurrent,
+  moveBillToNotReady,
+  moveBillToProcess,
+  holdBillRecord,
+  sendBillToSupervisor,
+  sendBillToDepartment,
+  recordBillPayment,
+  updateBillAmount,
+  updateBillReceivedAmount,
+  isBillRecordOverdue,
+} from "@/services/billingService";
+import { subscribeToTenders } from "@/services/tenderService";
+import {
+  subscribeToBillReportSheets,
+  makeBillReportDocId,
+  isAttendanceSheetCompleted,
+} from "@/services/billReportService";
+import {
+  formatCurrency,
+  formatDate,
+  formatMonthLabel,
+  getCurrentMonthKey,
+  getDaysRemaining,
+  getTodayISO,
+} from "@/utils/formatters";
+
+function BillsContent() {
+  const { userProfile } = useAuth();
+  const toast = useToast();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const hubContext = useHubContext();
+
+  const activeTab = searchParams?.get("tab") || "all";
+  const monthParam = searchParams?.get("month") || "";
+
+  const [records, setRecords] = useState([]);
+  const [tenderMap, setTenderMap] = useState({});
+  const [billReportMap, setBillReportMap] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  const [viewBill, setViewBill] = useState(null);
+  const [reportBill, setReportBill] = useState(null);
+  const [ledgerBill, setLedgerBill] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [inlineDrafts, setInlineDrafts] = useState({});
+  const [savingInlineKey, setSavingInlineKey] = useState(null);
+
+  useEffect(() => {
+    if (!userProfile) return;
+    const unsub = subscribeToBillingRecords((list) => {
+      if (
+        userProfile.role === USER_ROLES.ADMIN ||
+        userProfile.role === USER_ROLES.MANAGER
+      ) {
+        setRecords(list);
+      } else {
+        const uid = userProfile.uid || userProfile.id;
+        const firms = userProfile.assignedFirmIds || [];
+        const depts = userProfile.assignedDepartmentIds || [];
+        if (firms.length === 0 && depts.length === 0) {
+          setRecords(list);
+        } else {
+          setRecords(
+            list.filter(
+              (b) =>
+                b.createdBy === uid ||
+                (b.assignedUserIds || []).includes(uid) ||
+                firms.includes(b.firmId) ||
+                depts.includes(b.departmentId)
+            )
+          );
+        }
+      }
+      setLoading(false);
+    });
+    const unsubT = subscribeToTenders((list) => {
+      const map = {};
+      list.forEach((t) => {
+        map[t.id] = t;
+      });
+      setTenderMap(map);
+    });
+    const unsubR = subscribeToBillReportSheets((list) => {
+      const rMap = {};
+      list.forEach((item) => {
+        rMap[makeBillReportDocId(item.tenderId, item.billingMonth)] = item;
+      });
+      setBillReportMap(rMap);
+    });
+    return () => {
+      unsub();
+      unsubT();
+      unsubR();
+    };
+  }, [userProfile]);
+
+  const isBillOverdue = useMemo(() => {
+    const today = getTodayISO();
+    return (b) =>
+      isBillRecordOverdue(
+        b,
+        tenderMap[b.tenderId]?.tenderEndDate || b.tenderEndDate || "",
+        today
+      );
+  }, [tenderMap]);
+
+  const scopedRecords = useMemo(
+    () => records.filter((r) => matchesHubContext(r, hubContext)),
+    [records, hubContext]
+  );
+
+  const sentCountByTender = useMemo(() => {
+    const map = {};
+    scopedRecords.forEach((r) => {
+      if (!r.tenderId) return;
+      if (r.status !== BILL_STATUS.BILL_PENDING) {
+        map[r.tenderId] = (map[r.tenderId] || 0) + 1;
+      }
+    });
+    return map;
+  }, [scopedRecords]);
+
+  const tabRecords = useMemo(() => {
+    return scopedRecords.filter((r) => {
+      if (activeTab === "all") return !isBillOverdue(r);
+      if (activeTab === "current-bill") return r.status === BILL_STATUS.BILL_CURRENT && !isBillOverdue(r);
+      if (activeTab === "not-ready") return r.status === BILL_STATUS.BILL_NOT_READY && !isBillOverdue(r);
+      if (activeTab === "process") return r.status === BILL_STATUS.BILL_PROCESS && !isBillOverdue(r);
+      if (activeTab === "hold") return r.status === BILL_STATUS.BILL_HOLD && !isBillOverdue(r);
+      if (activeTab === "supervisor") return r.status === BILL_STATUS.BILL_SUPERVISOR && !isBillOverdue(r);
+      if (activeTab === "sent") return r.status === BILL_STATUS.BILL_SENT && !isBillOverdue(r);
+      if (activeTab === "received") return r.status === BILL_STATUS.BILL_RECEIVED;
+      return false;
+    });
+  }, [scopedRecords, activeTab, isBillOverdue]);
+
+  const effectiveReport26Month = useMemo(() => {
+    if (monthParam === "ALL") return "";
+    if (monthParam) return monthParam;
+    const curr = getCurrentMonthKey();
+    const months = Array.from(
+      new Set(
+        tabRecords
+          .map((r) => r.billingMonth)
+          .filter((mk) => mk && /^\d{4}-\d{2}$/.test(mk))
+      )
+    ).sort((a, b) => a.localeCompare(b));
+    if (months.includes(curr)) return curr;
+    return months[0] || "";
+  }, [monthParam, tabRecords]);
+
+  const monthFilterOptions = useMemo(() => {
+    const counts = new Map();
+    tabRecords.forEach((r) => {
+      if (!r.billingMonth) return;
+      counts.set(r.billingMonth, (counts.get(r.billingMonth) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, count]) => ({
+        value: key,
+        label: `${formatMonthLabel(key)} (${count})`,
+      }));
+  }, [tabRecords]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const activeMonth = activeTab === "all" ? effectiveReport26Month : monthFilter;
+    return tabRecords
+      .filter((r) => {
+        if (activeMonth && r.billingMonth !== activeMonth) return false;
+        if (
+          q &&
+          !(r.tenderUniqueId || "").toLowerCase().includes(q) &&
+          !(r.tenderNumber || "").toLowerCase().includes(q) &&
+          !(r.billNumber || "").toLowerCase().includes(q) &&
+          !(r.workOrderNumber || "").toLowerCase().includes(q) &&
+          !(r.firmName || "").toLowerCase().includes(q) &&
+          !(r.billingMonthLabel || formatMonthLabel(r.billingMonth)).toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.billingMonth || "").localeCompare(a.billingMonth || ""));
+  }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search]);
+
+  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  const selectedBills = useMemo(
+    () => filtered.filter((b) => selectedIds.includes(b.id)),
+    [filtered, selectedIds]
+  );
+
+  const setTab = (tabKey) => {
+    setPage(1);
+    setMonthFilter("");
+    setSelectedIds([]);
+    if (tabKey === "all") {
+      router.push("/bills");
+    } else {
+      router.push(`/bills?tab=${tabKey}`);
+    }
+  };
+
+  const runBatchTransition = async (fn, successMsg, failMsg) => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const today = getTodayISO();
+      for (const bill of selectedBills) {
+        await fn(bill, today);
+      }
+      toast.success(successMsg);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || failMsg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDirectMoveToCurrent = async () => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const pendingOnly = selectedBills.filter(
+      (b) => b.status === BILL_STATUS.BILL_PENDING
+    );
+    if (pendingOnly.length === 0) {
+      toast.info(
+        "Selected bill(s) Make Current Bill me pehle hi bheje ja chuke hain."
+      );
+      setSelectedIds([]);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const today = getTodayISO();
+      for (const bill of pendingOnly) {
+        await moveBillToCurrent(
+          bill,
+          { currentDate: today, remarks: "Sent from 26 Report All Month" },
+          userProfile
+        );
+      }
+      const skipped = selectedBills.length - pendingOnly.length;
+      toast.success(
+        skipped > 0
+          ? `${pendingOnly.length} bill(s) sent to Make Current Bill (${skipped} already sent).`
+          : `${pendingOnly.length} bill(s) sent to Make Current Bill.`
+      );
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to send to Make Current Bill.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDirectMoveToNotReady = () =>
+    runBatchTransition(
+      (bill, today) =>
+        moveBillToNotReady(
+          bill,
+          { notReadyDate: today, remarks: "Sent from Make Current Bill" },
+          userProfile
+        ),
+      `${selectedBills.length} bill(s) sent to Bill Not Ready.`,
+      "Failed to send to Bill Not Ready."
+    );
+
+  const handleDirectMoveToProcess = () =>
+    runBatchTransition(
+      (bill, today) =>
+        moveBillToProcess(
+          bill,
+          { processDate: today, remarks: "Sent from Bill Not Ready" },
+          userProfile
+        ),
+      `${selectedBills.length} bill(s) sent to Bill Process.`,
+      "Failed to send to Bill Process."
+    );
+
+  const handleDirectHoldSelected = async () => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const today = getTodayISO();
+      for (const bill of selectedBills) {
+        await holdBillRecord(
+          bill,
+          { holdDate: today, holdReason: "Moved to Bill Office Hold" },
+          userProfile
+        );
+      }
+      toast.success(`${selectedBills.length} bill(s) moved to Bill Office Hold.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to move to Bill Office Hold.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDirectSendToSupervisor = () =>
+    runBatchTransition(
+      (bill, today) =>
+        sendBillToSupervisor(
+          bill,
+          { supervisorDate: today, remarks: "Sent from Bill Office Hold" },
+          userProfile
+        ),
+      `${selectedBills.length} bill(s) sent to Supervisor.`,
+      "Failed to send to Supervisor."
+    );
+
+  const handleDirectSendDeptSelected = async () => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const today = getTodayISO();
+      for (const bill of selectedBills) {
+        await sendBillToDepartment(
+          bill,
+          {
+            billNumber: bill.billNumber || bill.tenderNumber || bill.tenderUniqueId,
+            billAmount: Number(bill.billAmount || 0),
+            departmentSendDate: today,
+            remarks: bill.billSendRemarks || "",
+          },
+          null,
+          userProfile
+        );
+      }
+      toast.success(
+        `${selectedBills.length} bill(s) moved to Bill Department.`
+      );
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to send to Department.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDirectReceiveSelected = async () => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const today = getTodayISO();
+      for (const bill of selectedBills) {
+        const report =
+          billReportMap[makeBillReportDocId(bill.tenderId, bill.billingMonth)];
+        const reportCheque = Number(report?.bReceiveCheque || 0);
+        const existingRecv = Number(bill.receivedAmount || 0);
+        const defaultRecv =
+          existingRecv > 0 ? 0 : reportCheque > 0 ? reportCheque : 0;
+        await recordBillPayment(
+          bill,
+          {
+            receivedDate: report?.bChequeDate || today,
+            receivedAmount: defaultRecv,
+            tdsAmount: Number(bill.tdsAmount ?? report?.bTds ?? 0),
+            gstDeductionAmount: Number(
+              bill.gstDeductionAmount ?? report?.bGstDeduction ?? 0
+            ),
+            differenceAmount: Number(
+              bill.differenceAmount ?? report?.bDifference ?? 0
+            ),
+            paymentRefNumber: bill.paymentRefNumber || "Direct Receive",
+            remarks: "",
+          },
+          null,
+          userProfile
+        );
+      }
+      toast.success(`${selectedBills.length} bill(s) moved to Bill Receive.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to move to Bill Receive.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveInlineAmount = async (
+    bill,
+    fieldKey,
+    updateFn,
+    label,
+    rawOverride = undefined
+  ) => {
+    const draftKey = `${bill.id}:${fieldKey}`;
+    const savedStr =
+      Number(bill[fieldKey] || 0) > 0 ? String(bill[fieldKey]) : "";
+    const raw =
+      rawOverride !== undefined
+        ? rawOverride
+        : inlineDrafts[draftKey] !== undefined
+        ? inlineDrafts[draftKey]
+        : savedStr;
+    if (raw === savedStr) return;
+
+    const parsed = raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      toast.error(`Please enter a valid ${label}.`);
+      return;
+    }
+
+    setSavingInlineKey(draftKey);
+    try {
+      await updateFn(bill, parsed, userProfile);
+      setInlineDrafts((prev) => {
+        const next = { ...prev };
+        delete next[draftKey];
+        return next;
+      });
+      toast.success(`${label} updated for ${bill.tenderUniqueId}.`);
+    } catch (err) {
+      toast.error(err?.message || `Failed to update ${label}.`);
+    } finally {
+      setSavingInlineKey(null);
+    }
+  };
+
+  const renderInlineAmountCell = (bill, fieldKey, updateFn, label) => {
+    const draftKey = `${bill.id}:${fieldKey}`;
+    const savedStr =
+      Number(bill[fieldKey] || 0) > 0 ? String(bill[fieldKey]) : "";
+    const draftVal =
+      inlineDrafts[draftKey] !== undefined ? inlineDrafts[draftKey] : savedStr;
+    const isDirty = draftVal !== savedStr;
+    const hasAmount = Number(draftVal || 0) > 0;
+    const isSaving = savingInlineKey === draftKey;
+
+    return (
+      <div className="inline-flex items-center justify-end gap-1 min-w-[130px]">
+        <span className="text-[11px] text-slate-400">₹</span>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={draftVal}
+          disabled={isSaving}
+          placeholder="0"
+          onChange={(e) =>
+            setInlineDrafts((prev) => ({
+              ...prev,
+              [draftKey]: e.target.value,
+            }))
+          }
+          onBlur={(e) =>
+            handleSaveInlineAmount(
+              bill,
+              fieldKey,
+              updateFn,
+              label,
+              e.target.value
+            )
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          className={`w-28 px-2 py-1 text-xs text-right border rounded focus:outline-none focus:border-[#0b6e4f] ${
+            hasAmount
+              ? "bg-[#dcfce7]/50 border-emerald-400 font-bold text-[#065f46]"
+              : "bg-white border-slate-300 text-slate-900"
+          }`}
+          title={`Enter ${label} manually`}
+        />
+        {isDirty && (
+          <button
+            type="button"
+            disabled={isSaving}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() =>
+              handleSaveInlineAmount(bill, fieldKey, updateFn, label)
+            }
+            className="p-1 rounded bg-[#0b6e4f] hover:bg-[#08523b] text-white disabled:opacity-50"
+            title={`Save ${label}`}
+          >
+            <Check className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const tabs = [
+    {
+      key: "all",
+      label: "26 Report All Month",
+      count: scopedRecords.filter((r) => !isBillOverdue(r)).length,
+    },
+    {
+      key: "current-bill",
+      label: "Make Current Bill",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_CURRENT).length,
+    },
+    {
+      key: "not-ready",
+      label: "Bill Not Ready",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_NOT_READY).length,
+    },
+    {
+      key: "process",
+      label: "Bill Process",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_PROCESS).length,
+    },
+    {
+      key: "hold",
+      label: "Bill Office Hold",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_HOLD).length,
+    },
+    {
+      key: "supervisor",
+      label: "Send to Supervisor",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_SUPERVISOR).length,
+    },
+    {
+      key: "sent",
+      label: "Bill Department",
+      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_SENT).length,
+    },
+    {
+      key: "received",
+      label: "Bill Receive",
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED).length,
+    },
+  ];
+
+  return (
+    <DashboardShell>
+      <div className="space-y-5">
+        {/* Submodule Tabs + Search */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {(activeTab === "all"
+              ? tabs.filter((t) => t.key === "all")
+              : tabs.filter((t) => t.key !== "all")
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  activeTab === t.key
+                    ? "bg-emerald-50 text-[#0b6e4f] border-emerald-200"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {t.label} ({t.count})
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search Tender ID, Bill No, Month, Firm..."
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+              />
+            </div>
+
+            {activeTab !== "all" && (
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-[#0b6e4f] shrink-0" />
+                <select
+                  value={monthFilter}
+                  onChange={(e) => {
+                    setMonthFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:border-[#0b6e4f] cursor-pointer"
+                  aria-label="Filter by Billing Month"
+                >
+                  <option value="">All Months ({tabRecords.length})</option>
+                  {monthFilterOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {(monthFilter || search) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonthFilter("");
+                      setSearch("");
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+            {activeTab === "all" && search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+                className="px-2.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Table */}
+        {loading ? (
+          <LoadingSpinner label="Loading billing records..." />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={Receipt}
+            title={
+              activeTab === "all"
+                ? `No tenders in 26 Report (${
+                    effectiveReport26Month
+                      ? formatMonthLabel(effectiveReport26Month)
+                      : "All Months"
+                  })`
+                : activeTab === "current-bill"
+                ? "No tenders in Make Current Bill"
+                : activeTab === "not-ready"
+                ? "No tenders in Bill Not Ready"
+                : activeTab === "process"
+                ? "No tenders in Bill Process"
+                : activeTab === "hold"
+                ? "No tenders in Bill Office Hold"
+                : activeTab === "supervisor"
+                ? "No tenders in Send to Supervisor"
+                : activeTab === "sent"
+                ? "No tenders in Bill Department"
+                : "No tenders in Bill Receive"
+            }
+            description={
+              activeTab === "all"
+                ? `Select another month from the Particular dropdown above or send tenders from Tender Run.`
+                : activeTab === "current-bill"
+                ? "Select tenders in 26 Report All Month and click Send to Current Bill & Attendence."
+                : activeTab === "not-ready"
+                ? "Select tenders in Make Current Bill and click Send to Bill Not Ready."
+                : activeTab === "process"
+                ? "Select tenders in Bill Not Ready and click Send to Bill Process."
+                : activeTab === "hold"
+                ? "Select tenders in Bill Process and click Send to Bill Office Hold."
+                : activeTab === "supervisor"
+                ? "Select tenders in Bill Office Hold and click Send to Supervisor."
+                : activeTab === "sent"
+                ? "Select tenders in Send to Supervisor and click Send to Bill Department."
+                : "Select tenders in Bill Department and click Send to Bill Receive."
+            }
+          />
+        ) : activeTab === "received" ? (
+          <BillReceiveTable
+            filtered={filtered}
+            paginated={paginated}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            billReportMap={billReportMap}
+            userProfile={userProfile}
+            onOpenReport={(b, sheetId) => setReportBill({ bill: b, sheetId })}
+            onOpenLedger={(b) => setLedgerBill(b)}
+            onViewBill={(b) => setViewBill(b)}
+          />
+        ) : (
+          <div className="ledger-table-wrap">
+            <div className="overflow-x-auto">
+              <table className="ledger-table">
+                <thead>
+                  <tr className="ledger-num-row">
+                    <th className="w-10">
+                      {(() => {
+                        const selectableRows =
+                          activeTab === "all"
+                            ? paginated.filter(
+                                (r) => r.status === BILL_STATUS.BILL_PENDING
+                              )
+                            : paginated;
+                        return (
+                          <input
+                            type="checkbox"
+                            disabled={selectableRows.length === 0}
+                            checked={
+                              selectableRows.length > 0 &&
+                              selectableRows.every((r) =>
+                                selectedIds.includes(r.id)
+                              )
+                            }
+                            onChange={() => {
+                              if (
+                                selectableRows.length > 0 &&
+                                selectableRows.every((r) =>
+                                  selectedIds.includes(r.id)
+                                )
+                              ) {
+                                const removeSet = new Set(
+                                  selectableRows.map((r) => r.id)
+                                );
+                                setSelectedIds((prev) =>
+                                  prev.filter((id) => !removeSet.has(id))
+                                );
+                              } else {
+                                setSelectedIds(selectableRows.map((r) => r.id));
+                              }
+                            }}
+                            className="rounded border-slate-500 text-[#0b6e4f] disabled:opacity-40"
+                          />
+                        );
+                      })()}
+                    </th>
+                    <th>S.No</th>
+                    <th>1</th>
+                    <th>2</th>
+                    <th>3</th>
+                    <th>4</th>
+                    <th>5</th>
+                    <th>6</th>
+                    <th>7</th>
+                    <th>8</th>
+                    <th>9</th>
+                    <th>10</th>
+                    <th>11</th>
+                  </tr>
+                  <tr className="ledger-head-row">
+                    <th></th>
+                    <th>SN</th>
+                    <th>Tender Unique ID</th>
+                    <th>Tender No.</th>
+                    <th>Billing Month</th>
+                    <th>Firm / Partner</th>
+                    <th>Department</th>
+                    <th>End Date</th>
+                    <th className="text-right">Tender Value</th>
+                    <th className="text-right">Bill Amount</th>
+                    <th className="text-right">Received</th>
+                    <th>Bill Status</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="ledger-total-row">
+                    <td></td>
+                    <td>TOTAL</td>
+                    <td colSpan={6}>
+                      {filtered.length} Billing Record(s)
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.tenderValue || 0), 0))}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.billAmount || 0), 0))}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.receivedAmount || 0), 0))}
+                    </td>
+                    <td colSpan={2} className="text-center">-</td>
+                  </tr>
+                  {paginated.map((b, idx) => {
+                    const endDate = b.tenderEndDate || tenderMap[b.tenderId]?.tenderEndDate || "";
+                    const daysLeft = getDaysRemaining(endDate);
+                    const isOverdue =
+                      b.status !== BILL_STATUS.BILL_RECEIVED &&
+                      daysLeft !== null &&
+                      daysLeft < 0;
+                    const sheetCompleted = isAttendanceSheetCompleted(
+                      billReportMap[makeBillReportDocId(b.tenderId, b.billingMonth)]
+                    );
+                    const isSentToCurrentLocked =
+                      activeTab === "all" && b.status !== BILL_STATUS.BILL_PENDING;
+                    const tenderSentCount = sentCountByTender[b.tenderId] || 0;
+                    return (
+                    <tr
+                      key={b.id}
+                      className={isSentToCurrentLocked ? "ledger-row-sent-yellow" : ""}
+                    >
+                      <td>
+                        <input
+                          type="checkbox"
+                          disabled={isSentToCurrentLocked}
+                          checked={
+                            !isSentToCurrentLocked && selectedIds.includes(b.id)
+                          }
+                          onChange={() => {
+                            if (isSentToCurrentLocked) return;
+                            setSelectedIds((prev) =>
+                              prev.includes(b.id)
+                                ? prev.filter((x) => x !== b.id)
+                                : [...prev, b.id]
+                            );
+                          }}
+                          title={
+                            isSentToCurrentLocked
+                              ? "Already sent to Make Current Bill (Locked)"
+                              : "Select row"
+                          }
+                          className={`rounded border-slate-300 text-[#0b6e4f] ${
+                            isSentToCurrentLocked ? "opacity-40 cursor-not-allowed" : ""
+                          }`}
+                        />
+                      </td>
+                      <td className="text-slate-500 font-semibold text-center">
+                        {filtered.length - ((page - 1) * pageSize + idx)}
+                      </td>
+                      <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
+                        <Link href={`/tenders?id=${b.tenderId}`} className="hover:underline">
+                          {b.tenderUniqueId}
+                        </Link>
+                      </td>
+                      <td className="font-medium text-slate-900 whitespace-nowrap">
+                        {b.tenderNumber}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-[#063b2b] border border-emerald-200 text-[11px] font-semibold">
+                          <Calendar className="h-3 w-3 text-[#0b6e4f]" />
+                          {b.billingMonthLabel && !/^\d{4}-\d{2}$/.test(b.billingMonthLabel)
+                            ? b.billingMonthLabel
+                            : formatMonthLabel(b.billingMonth)}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="font-medium text-slate-800">{b.firmName}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {b.partnerName || "Direct"}
+                        </div>
+                      </td>
+                      <td className="text-slate-700">{b.departmentName}</td>
+                      <td className="whitespace-nowrap">
+                        <div className={isOverdue ? "font-semibold text-rose-700" : "text-slate-700"}>
+                          {formatDate(endDate)}
+                        </div>
+                        {isOverdue && (
+                          <span className="inline-flex mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                            Overdue {Math.abs(daysLeft)}d
+                          </span>
+                        )}
+                      </td>
+                      <td className="text-right font-semibold whitespace-nowrap">
+                        {formatCurrency(b.tenderValue)}
+                      </td>
+                      <td className="text-right font-semibold whitespace-nowrap">
+                        {renderInlineAmountCell(
+                          b,
+                          "billAmount",
+                          updateBillAmount,
+                          "Bill Amount"
+                        )}
+                      </td>
+                      <td className="text-right font-semibold whitespace-nowrap">
+                        {renderInlineAmountCell(
+                          b,
+                          "receivedAmount",
+                          updateBillReceivedAmount,
+                          "Received Amount"
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge status={b.status} type="bill" />
+                          {sheetCompleted ? (
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-[#dcfce7] text-[#065f46] border border-emerald-300 text-[10px] font-bold whitespace-nowrap">
+                              ✓ Completed
+                            </span>
+                          ) : (
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold whitespace-nowrap">
+                              Pending
+                            </span>
+                          )}
+                          {activeTab === "all" && tenderSentCount > 0 && (
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950 border border-amber-500 text-[10px] font-bold whitespace-nowrap">
+                              {isSentToCurrentLocked ? "Locked • " : ""}
+                              Sent {tenderSentCount} time(s)
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <TenderBillReportButton
+                            attendanceCompleted={sheetCompleted}
+                            reportData={
+                              billReportMap[makeBillReportDocId(b.tenderId, b.billingMonth)] ||
+                              null
+                            }
+                            tenderId={b.tenderId}
+                            billingMonth={b.billingMonth}
+                            monthLabel={
+                              b.billingMonthLabel && !/^\d{4}-\d{2}$/.test(b.billingMonthLabel)
+                                ? b.billingMonthLabel
+                                : formatMonthLabel(b.billingMonth)
+                            }
+                            onSelectReport={(sheetId) =>
+                              setReportBill({ bill: b, sheetId })
+                            }
+                          />
+                          <TenderLedgerButton onClick={() => setLedgerBill(b)} />
+                          <button
+                            type="button"
+                            onClick={() => setViewBill(b)}
+                            className="inline-flex p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
+                            title="View Bill Details"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              currentPage={page}
+              totalItems={filtered.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+            />
+          </div>
+        )}
+
+        {/* Step-by-step Billing Action Card */}
+        {activeTab !== "received" && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
+            {activeTab === "all" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectMoveToCurrent}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO CURRENT BILL &amp; ATTENDENCE{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "current-bill" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectMoveToNotReady}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO BILL NOT READY{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "not-ready" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectMoveToProcess}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO BILL PROCESS{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "process" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectHoldSelected}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO BILL OFFICE HOLD{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "hold" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectSendToSupervisor}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO SUPERVISOR{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "supervisor" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectSendDeptSelected}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO BILL DEPARTMENT{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "sent" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectReceiveSelected}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO BILL RECEIVE{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* View Bill Details & Payment History */}
+      <Modal
+        isOpen={Boolean(viewBill)}
+        onClose={() => setViewBill(null)}
+        title={`Bill Details — ${viewBill?.tenderUniqueId || ""}`}
+        subtitle={`${viewBill?.billingMonthLabel || ""} • ${viewBill?.billNumber || viewBill?.tenderNumber || ""}`}
+        size="lg"
+      >
+        {viewBill && (
+          <div className="space-y-4 text-xs">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+              <div>
+                <dt className="text-slate-500">Firm</dt>
+                <dd className="font-semibold text-slate-900">{viewBill.firmName}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Department</dt>
+                <dd className="font-semibold text-slate-900">{viewBill.departmentName}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Tender No.</dt>
+                <dd className="font-medium text-slate-900">{viewBill.tenderNumber || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Bill Amount (Manual)</dt>
+                <dd className="font-bold text-slate-900">
+                  {formatCurrency(viewBill.billAmount || 0)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Total Received (R Cheque)</dt>
+                <dd className="font-bold text-emerald-700">{formatCurrency(viewBill.receivedAmount)}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">TDS / GST / Difference</dt>
+                <dd className="font-semibold text-slate-900">
+                  {formatCurrency(viewBill.tdsAmount)} / {formatCurrency(viewBill.gstDeductionAmount)} /{" "}
+                  {formatCurrency(viewBill.differenceAmount)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">All Balance (Total)</dt>
+                <dd className="font-bold text-[#065f46]">
+                  {formatCurrency(
+                    Number(viewBill.billAmount || 0) -
+                      (Number(viewBill.receivedAmount || 0) +
+                        Number(viewBill.tdsAmount || 0) +
+                        Number(viewBill.gstDeductionAmount || 0) +
+                        Number(viewBill.differenceAmount || 0))
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Status</dt>
+                <dd className="mt-0.5"><StatusBadge status={viewBill.status} type="bill" /></dd>
+              </div>
+            </dl>
+
+            {viewBill.billDocUrl && (
+              <a
+                href={viewBill.billDocUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#0b6e4f] hover:underline font-medium"
+              >
+                <FileText className="h-4 w-4" />
+                View Sent Bill Document ({viewBill.billDocName || "Document"})
+              </a>
+            )}
+
+            <div>
+              <h4 className="font-semibold text-slate-800 mb-2">
+                Payment Receipts ({(viewBill.paymentReceipts || []).length})
+              </h4>
+              {(viewBill.paymentReceipts || []).length === 0 ? (
+                <p className="text-slate-400">No payments recorded yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {viewBill.paymentReceipts.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-lg border border-slate-200 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {formatCurrency(p.amount)} • Ref: {p.refNumber}
+                        </p>
+                        <p className="text-slate-500">
+                          Date: {formatDate(p.date)} • By {p.recordedByName}
+                          {p.remarks ? ` — ${p.remarks}` : ""}
+                        </p>
+                      </div>
+                      {p.receiptUrl && (
+                        <a
+                          href={p.receiptUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#0b6e4f] hover:underline shrink-0"
+                        >
+                          Receipt
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <TenderBillReportModal
+        isOpen={Boolean(reportBill)}
+        onClose={() => setReportBill(null)}
+        tenderId={reportBill?.bill?.tenderId}
+        initialSheet={reportBill?.sheetId || "A"}
+        defaultMonth={reportBill?.bill?.billingMonth || ""}
+        tenderInfo={
+          reportBill?.bill
+            ? {
+                ...(tenderMap[reportBill.bill.tenderId] || {}),
+                uniqueId: reportBill.bill.tenderUniqueId,
+                tenderNumber: reportBill.bill.tenderNumber,
+                firmName: reportBill.bill.firmName,
+                partnerName: reportBill.bill.partnerName,
+                departmentName: reportBill.bill.departmentName,
+                tenderValue: reportBill.bill.tenderValue,
+                tenderEndDate:
+                  reportBill.bill.tenderEndDate ||
+                  tenderMap[reportBill.bill.tenderId]?.tenderEndDate ||
+                  "",
+              }
+            : null
+        }
+        bills={records}
+      />
+
+      <TenderLedgerModal
+        isOpen={Boolean(ledgerBill)}
+        onClose={() => setLedgerBill(null)}
+        tenderId={ledgerBill?.tenderId}
+        tenderInfo={
+          ledgerBill
+            ? {
+                ...(tenderMap[ledgerBill.tenderId] || {}),
+                id: ledgerBill.tenderId,
+                uniqueId: ledgerBill.tenderUniqueId,
+                tenderNumber: ledgerBill.tenderNumber,
+                firmName: ledgerBill.firmName,
+                departmentName: ledgerBill.departmentName,
+                tenderValue: ledgerBill.tenderValue,
+              }
+            : null
+        }
+        bills={records}
+      />
+    </DashboardShell>
+  );
+}
+
+export default function BillsPage() {
+  return (
+    <Suspense fallback={<LoadingSpinner label="Loading billing module..." />}>
+      <BillsContent />
+    </Suspense>
+  );
+}

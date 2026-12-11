@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userExists() {
+      return exists(userDocPath());
+    }
+
+    function userData() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && userExists() && userData().active == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'ADMIN' ||
+        (userExists() && userData().active == true && userData().role == 'ADMIN')
+      );
+    }
+
+    function isManager() {
+      return isActiveUser() && userData().role == 'MANAGER';
+    }
+
+    function isAdminOrManager() {
+      return isAdmin() || isManager();
+    }
+
+    function isEmployee() {
+      return isActiveUser() && userData().role == 'EMPLOYEE';
+    }
+
+    function canAccessScopedRecord(data) {
+      return isAdminOrManager() || (
+        isEmployee() && (
+          data.createdBy == request.auth.uid ||
+          (data.assignedUserIds is list && request.auth.uid in data.assignedUserIds) ||
+          (userData().assignedFirmIds is list && data.firmId in userData().assignedFirmIds) ||
+          (userData().assignedDepartmentIds is list && data.departmentId in userData().assignedDepartmentIds)
+        )
+      );
+    }
+
+    // Users collection: trusted role assignments; only Admins may create/modify roles
+    match /users/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Master collections
+    match /firms/{firmId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /partners/{partnerId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /departments/{deptId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /workTypes/{workTypeId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /locations/{locationId} {
+      allow read, create: if isActiveUser();
+      allow update, delete: if isAdmin();
+    }
+
+    // Company Settings
+    match /settings/{docId} {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    // Sequential ID counters
+    match /counters/{counterId} {
+      allow read, write: if isActiveUser();
+    }
+
+    // Main Tenders collection
+    match /tenders/{tenderId} {
+      allow read: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow create: if isActiveUser() && (
+        isAdminOrManager() ||
+        request.resource.data.createdBy == request.auth.uid
+      );
+      allow update: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow delete: if (isAdmin() || (isEmployee() && resource.data.createdBy == request.auth.uid))
+        && resource.data.status == 'TENDER_SEARCH';
+    }
+
+    // Billing Records (immutable deletion to preserve financial audit)
+    match /billingRecords/{billId} {
+      allow read: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow create: if isActiveUser() && (
+        isAdminOrManager() || canAccessScopedRecord(request.resource.data)
+      );
+      allow update: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow delete: if false;
+    }
+
+    // EMD Records (immutable deletion to preserve financial audit)
+    match /emdRecords/{emdId} {
+      allow read: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow create: if isActiveUser() && (
+        isAdminOrManager() || canAccessScopedRecord(request.resource.data)
+      );
+      allow update: if isAdminOrManager() || canAccessScopedRecord(resource.data);
+      allow delete: if false;
+    }
+
+    // Activity Logs (append-only audit trail)
+    match /activityLogs/{logId} {
+      allow read: if isActiveUser();
+      allow create: if isActiveUser();
+      allow update, delete: if false;
+    }
+
+    // In-app Notifications
+    match /notifications/{notifId} {
+      allow read: if isActiveUser();
+      allow create: if isActiveUser();
+      allow update: if isActiveUser() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
+      allow delete: if isAdmin();
+    }
+
+    // Bill Report Sheets (A File - E File)
+    match /billReportSheets/{sheetId} {
+      allow read: if isActiveUser();
+      allow create, update: if isActiveUser();
+      allow delete: if isAdmin();
+    }
+
+    // Tender Rules (Add Rules / View Rules)
+    match /tenderRules/{ruleId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isActiveUser();
+    }
+  }
+}
