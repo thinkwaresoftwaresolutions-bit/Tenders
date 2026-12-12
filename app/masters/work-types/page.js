@@ -168,12 +168,10 @@ export default function WorkTypesPage() {
                     <th>1</th>
                     <th>2</th>
                     <th>3</th>
-                    <th>4</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th>SN</th>
                     <th>Work Type</th>
-                    <th>Description</th>
                     <th>Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -181,13 +179,12 @@ export default function WorkTypesPage() {
                 <tbody>
                   <tr className="ledger-total-row">
                     <td>TOTAL</td>
-                    <td colSpan={4}>{items.length} Work Category(ies)</td>
+                    <td colSpan={3}>{items.length} Work Category(ies)</td>
                   </tr>
                   {items.map((wt, idx) => (
                     <tr key={wt.id}>
                     <td className="py-3 px-4 text-slate-500">{items.length - idx}</td>
                     <td className="py-3 px-4 font-semibold text-slate-900">{wt.name}</td>
-                    <td className="py-3 px-4 text-slate-600">{wt.description || "-"}</td>
                     <td className="py-3 px-4">
                       <StatusBadge status={wt.active !== false} type="active" />
                     </td>

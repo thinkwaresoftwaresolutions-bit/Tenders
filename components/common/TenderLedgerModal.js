@@ -194,6 +194,33 @@ function TenderLedgerInner({ onClose, tenderId, tenderInfo = null, bills = null 
       }
     }
 
+    // 1.5 Security Deposit Flow (if entered)
+    const sdAmount = toNum(tender?.securityDepositAmount);
+    if (sdAmount > 0 && tender?.securityDepositMode !== "NONE") {
+      const sdDate =
+        toIsoDateOnly(tender?.resultDate) ||
+        toIsoDateOnly(tender?.tenderStartDate) ||
+        toIsoDateOnly(tender?.createdAt);
+      const sdModeLabel = tender?.securityDepositMode || "Security Deposit";
+      rawTx.push({
+        sortKey: `${sdDate || "0000-00-00"}_05`,
+        date: sdDate,
+        monthLabel: "Security Deposit",
+        particulars: `Security Deposit (${sdModeLabel}) — ${tender?.uniqueId || "Tender"}`,
+        subtext:
+          tender?.securityDepositRemarks ||
+          (toNum(tender?.securityDepositPercent) > 0
+            ? `${tender.securityDepositPercent}% Security Deposit blocked`
+            : "Security deposit locked in department"),
+        category: "Money Out (-)",
+        kind: "OUTFLOW",
+        billed: 0,
+        deduction: 0,
+        inflow: 0,
+        outflow: sdAmount,
+      });
+    }
+
     // 2. Per-Month Billing & Expense Flows
     allMonthKeys.forEach((mKey) => {
       const b = billsByMonth.get(mKey) || null;

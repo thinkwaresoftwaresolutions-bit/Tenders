@@ -15,6 +15,7 @@ import {
   X,
   Calendar,
   Users,
+  ShieldCheck,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -44,6 +45,8 @@ import {
   formatCurrency,
   formatDate,
   getTodayISO,
+  addDaysISO,
+  getDaysBetween,
   sanitizePhoneInput,
   isValidOptionalPhone,
 } from "@/utils/formatters";
@@ -53,6 +56,10 @@ const INITIAL_RUN_DETAILS = {
   tntXyz: "",
   tntFirmPercent: "70",
   tntXyzPercent: "30",
+  securityDepositMode: "NONE",
+  securityDepositPercent: "",
+  securityDepositAmount: "",
+  securityDepositRemarks: "",
   deptHeadName: "",
   deptHeadMobile: "",
   tenderHeadName: "",
@@ -128,6 +135,7 @@ export default function TenderFillPage() {
   const [resultDate, setResultDate] = useState(getTodayISO());
   const [tenderStartDate, setTenderStartDate] = useState(getTodayISO());
   const [tenderEndDate, setTenderEndDate] = useState("");
+  const [holdDays, setHoldDays] = useState("");
   const [noOfBills, setNoOfBills] = useState("1");
   const [runDetails, setRunDetails] = useState(INITIAL_RUN_DETAILS);
   const [runDocFile, setRunDocFile] = useState(null);
@@ -206,6 +214,11 @@ export default function TenderFillPage() {
     setResultDate(getTodayISO());
     setTenderStartDate(first?.tenderStartDate || getTodayISO());
     setTenderEndDate(first?.tenderEndDate || "");
+    setHoldDays(
+      first?.holdDays !== undefined && first?.holdDays !== null
+        ? String(first.holdDays)
+        : ""
+    );
     setNoOfBills("1");
     setRunDocFile(null);
     setRunDetails({
@@ -213,6 +226,18 @@ export default function TenderFillPage() {
       tntXyz: first?.tntXyz || "",
       tntFirmPercent: String(firmPct),
       tntXyzPercent: String(xyzPct),
+      securityDepositMode: first?.securityDepositMode || "NONE",
+      securityDepositPercent:
+        first?.securityDepositPercent !== undefined &&
+        Number(first.securityDepositPercent) > 0
+          ? String(first.securityDepositPercent)
+          : "",
+      securityDepositAmount:
+        first?.securityDepositAmount !== undefined &&
+        Number(first.securityDepositAmount) > 0
+          ? String(first.securityDepositAmount)
+          : "",
+      securityDepositRemarks: first?.securityDepositRemarks || "",
       deptHeadName: first?.deptHeadName || "",
       deptHeadMobile: first?.deptHeadMobile || "",
       tenderHeadName: first?.tenderHeadName || "",
@@ -240,6 +265,24 @@ export default function TenderFillPage() {
       ),
     [resultModal.tenders]
   );
+
+  const modalTotalDays = useMemo(
+    () => getDaysBetween(tenderStartDate, tenderEndDate),
+    [tenderStartDate, tenderEndDate]
+  );
+
+  const computedHoldEndDate = useMemo(() => {
+    const parsed = Number(holdDays);
+    if (
+      holdDays === "" ||
+      !Number.isInteger(parsed) ||
+      parsed < 1 ||
+      !tenderStartDate
+    ) {
+      return "";
+    }
+    return addDaysISO(tenderStartDate, parsed);
+  }, [holdDays, tenderStartDate]);
 
   const handleSharePercentChange = (changedKey, rawValue) => {
     if (rawValue === "") {
@@ -282,11 +325,34 @@ export default function TenderFillPage() {
         toast.error("Tender End Date cannot be earlier than Start Date.");
         return;
       }
+      if (holdDays !== "") {
+        const parsedHold = Number(holdDays);
+        if (!Number.isInteger(parsedHold) || parsedHold < 1) {
+          toast.error("Hold Time (Days) must be a whole number of at least 1 day.");
+          return;
+        }
+        if (modalTotalDays !== null && parsedHold > modalTotalDays) {
+          toast.error(
+            `Hold Time (${parsedHold} days) cannot exceed total tender duration (${modalTotalDays} days).`
+          );
+          return;
+        }
+      }
       for (const field of RUN_HEAD_FIELDS) {
         if (!isValidOptionalPhone(runDetails[field.mobKey])) {
           toast.error(`${field.label} Mobile Number must be exactly 10 digits.`);
           return;
         }
+      }
+      const sdAmt = Number(runDetails.securityDepositAmount || 0);
+      if (sdAmt < 0 || Number.isNaN(sdAmt)) {
+        toast.error("Security Deposit Amount cannot be negative.");
+        return;
+      }
+      const sdPct = Number(runDetails.securityDepositPercent || 0);
+      if (sdPct < 0 || sdPct > 100 || Number.isNaN(sdPct)) {
+        toast.error("Security Deposit (%) must be between 0 and 100.");
+        return;
       }
       const parsedBills = Number(noOfBills);
       if (
@@ -309,12 +375,24 @@ export default function TenderFillPage() {
           const firmPct = Number(runDetails.tntFirmPercent || 0);
           const xyzPct = Number(runDetails.tntXyzPercent || 0);
           const val = Number(tender?.tenderValue || 0);
+          const sdPct = Number(runDetails.securityDepositPercent || 0);
+          const sdMode =
+            runDetails.securityDepositMode &&
+            runDetails.securityDepositMode !== "NONE"
+              ? runDetails.securityDepositMode
+              : "";
+          const sdAmountForTender =
+            targetTenders.length > 1 && sdPct > 0
+              ? Number(((val * sdPct) / 100).toFixed(2))
+              : Number(runDetails.securityDepositAmount || 0);
           await markTenderReceiveRun(
             tender,
             {
               resultDate: resultDate || getTodayISO(),
               tenderStartDate,
               tenderEndDate,
+              holdDays: holdDays !== "" ? Number(holdDays) : null,
+              holdEndDate: computedHoldEndDate,
               noOfBills: billCount,
               runDocumentFile: runDocFile,
               remarks: "",
@@ -324,6 +402,11 @@ export default function TenderFillPage() {
               tntXyzPercent: xyzPct,
               tntFirmAmount: Number(((val * firmPct) / 100).toFixed(2)),
               tntXyzAmount: Number(((val * xyzPct) / 100).toFixed(2)),
+              securityDepositMode:
+                sdMode || (sdAmountForTender > 0 ? "FIXED" : ""),
+              securityDepositPercent: sdPct,
+              securityDepositAmount: sdAmountForTender,
+              securityDepositRemarks: runDetails.securityDepositRemarks || "",
             },
             userProfile
           );
@@ -824,7 +907,7 @@ export default function TenderFillPage() {
                   <Calendar className="h-3.5 w-3.5 text-[#0b6e4f]" />
                   <span>Schedule &amp; Billing Split</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-emerald-950 mb-1">
                       Tender Start Date <span className="text-rose-500">*</span>
@@ -850,6 +933,25 @@ export default function TenderFillPage() {
                     />
                   </div>
                   <div>
+                    <label className="block text-xs font-semibold text-orange-950 mb-1">
+                      Hold Time (Days)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={modalTotalDays && modalTotalDays >= 1 ? modalTotalDays : undefined}
+                      step={1}
+                      value={holdDays}
+                      onChange={(e) => setHoldDays(e.target.value)}
+                      placeholder={
+                        modalTotalDays && modalTotalDays > 0
+                          ? `e.g. ${Math.max(1, modalTotalDays - 50)}`
+                          : "e.g. 250"
+                      }
+                      className="w-full px-3 py-2 text-sm font-bold text-amber-900 border border-orange-300 rounded-lg bg-white focus:outline-none focus:border-amber-600"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-xs font-semibold text-teal-950 mb-1">
                       No. of Bills <span className="text-rose-500">*</span>
                     </label>
@@ -866,6 +968,39 @@ export default function TenderFillPage() {
                     />
                   </div>
                 </div>
+                {(modalTotalDays !== null || computedHoldEndDate) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-amber-200 text-xs">
+                    {modalTotalDays !== null && (
+                      <span className="text-slate-700 font-medium">
+                        Total Tender Duration:{" "}
+                        <strong className="text-[#065f46]">
+                          {modalTotalDays} day(s)
+                        </strong>
+                      </span>
+                    )}
+                    {computedHoldEndDate ? (
+                      <span
+                        className={`font-semibold ${
+                          modalTotalDays !== null && Number(holdDays) > modalTotalDays
+                            ? "text-rose-600"
+                            : "text-amber-800"
+                        }`}
+                      >
+                        {modalTotalDays !== null && Number(holdDays) > modalTotalDays
+                          ? `Hold Time (${holdDays}d) exceeds Tender Duration (${modalTotalDays}d)`
+                          : `Auto Hold Date: ${formatDate(computedHoldEndDate)} (${holdDays}d from Start${
+                              computedHoldEndDate <= getTodayISO()
+                                ? " — already 0, moves to Hold"
+                                : ""
+                            })`}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">
+                        Optional: Fill Hold Time (e.g. 250 days) — 0 hote hi tender Run se Hold me auto jayega.
+                      </span>
+                    )}
+                  </div>
+                )}
                 {Number(noOfBills) > 1 && resultModal.tenders.length > 0 && (
                   <div className="px-3 py-2 rounded-lg bg-white border border-emerald-300 text-xs text-[#063b2b]">
                     <span className="font-bold text-[#0b6e4f]">Run Entries Preview:</span>{" "}
@@ -973,6 +1108,131 @@ export default function TenderFillPage() {
                       className="w-full px-2.5 py-1.5 text-sm font-semibold border border-amber-300 rounded-md bg-white focus:outline-none focus:border-amber-600"
                     />
                   </div>
+                </div>
+              </div>
+
+              {/* Section 2.5: Security Deposit Option */}
+              <div className="p-3.5 rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/50 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-indigo-900">
+                    <ShieldCheck className="h-3.5 w-3.5 text-indigo-700" />
+                    <span>Security Deposit (SD) Option</span>
+                  </div>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+                    SD: {formatCurrency(Number(runDetails.securityDepositAmount || 0))}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Security Deposit Mode
+                    </label>
+                    <select
+                      value={runDetails.securityDepositMode}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setRunDetails((prev) => ({
+                          ...prev,
+                          securityDepositMode: mode,
+                          ...(mode === "NONE"
+                            ? {
+                                securityDepositPercent: "",
+                                securityDepositAmount: "",
+                                securityDepositRemarks: "",
+                              }
+                            : {}),
+                        }));
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-medium border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                    >
+                      <option value="NONE">Not Required / None</option>
+                      <option value="FDR">FDR (Fixed Deposit)</option>
+                      <option value="BG">Bank Guarantee (BG)</option>
+                      <option value="DD_ONLINE">DD / Cheque / Online</option>
+                      <option value="BILL_DEDUCTION">Bill Deduction</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      SD Percent (%) — Optional
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={runDetails.securityDepositPercent}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const pct = Number(raw);
+                        const calcAmount =
+                          raw !== "" && Number.isFinite(pct) && pct >= 0
+                            ? String(
+                                Number(
+                                  ((modalTenderValueTotal * Math.min(100, pct)) / 100).toFixed(2)
+                                )
+                              )
+                            : "";
+                        setRunDetails((prev) => ({
+                          ...prev,
+                          securityDepositPercent: raw,
+                          securityDepositAmount: calcAmount,
+                          securityDepositMode:
+                            prev.securityDepositMode === "NONE" && raw !== "" && pct > 0
+                              ? "FDR"
+                              : prev.securityDepositMode,
+                        }));
+                      }}
+                      placeholder="e.g. 5%"
+                      className="w-full px-2.5 py-2 text-xs font-semibold border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Security Deposit Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={runDetails.securityDepositAmount}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const amt = Number(raw);
+                        setRunDetails((prev) => ({
+                          ...prev,
+                          securityDepositAmount: raw,
+                          securityDepositMode:
+                            prev.securityDepositMode === "NONE" && raw !== "" && amt > 0
+                              ? "FDR"
+                              : prev.securityDepositMode,
+                        }));
+                      }}
+                      placeholder="Enter SD amount"
+                      className="w-full px-2.5 py-2 text-xs font-bold text-indigo-950 border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    SD Reference / Details (FDR/BG No., Bank, Remarks)
+                  </label>
+                  <input
+                    type="text"
+                    value={runDetails.securityDepositRemarks}
+                    onChange={(e) =>
+                      setRunDetails((prev) => ({
+                        ...prev,
+                        securityDepositRemarks: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. FDR #12345, SBI Bank, or 5% deducted from bills..."
+                    className="w-full px-3 py-1.5 text-xs border border-indigo-200 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                  />
                 </div>
               </div>
 

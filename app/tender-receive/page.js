@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Search,
@@ -34,13 +35,23 @@ import { Pagination } from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { TENDER_STATUS } from "@/constants/tenderConstants";
-import { subscribeToTenders, filterTendersForUser } from "@/services/tenderService";
+import {
+  subscribeToTenders,
+  filterTendersForUser,
+  isTenderHoldTimeReached,
+  moveTendersToHold,
+  resumeTendersToRun,
+  moveTendersToEnd,
+  moveTendersToFinalEnd,
+} from "@/services/tenderService";
 import { moveTenderToBilling, subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToTenderRules } from "@/services/tenderRuleService";
 import {
+  addDaysISO,
   formatCurrency,
   formatDate,
   formatMonthLabel,
+  getTimeRemainingParts,
   getTodayISO,
 } from "@/utils/formatters";
 
@@ -59,10 +70,16 @@ const BILL_MONTHS = [
   { value: 12, label: "December" },
 ];
 
-export default function TenderReceivePage() {
+function TenderReceiveContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const { userProfile } = useAuth();
   const toast = useToast();
   const hubContext = useHubContext();
+
+  const rawTab = searchParams?.get("tab") || "run";
+  const activeTab =
+    rawTab === "hold" || rawTab === "end" ? rawTab : "run";
 
   const [tenders, setTenders] = useState([]);
   const [bills, setBills] = useState([]);
@@ -80,7 +97,22 @@ export default function TenderReceivePage() {
   const [ledgerTender, setLedgerTender] = useState(null);
   const [ruleModalState, setRuleModalState] = useState(null);
   const [billsPopupTender, setBillsPopupTender] = useState(null);
+  const [extendModalOpen, setExtendModalOpen] = useState(false);
+  const [extendEndDate, setExtendEndDate] = useState("");
+  const [extendHoldDays, setExtendHoldDays] = useState("");
+  const [nowMs, setNowMs] = useState(null);
   const pageSize = 10;
+
+  useEffect(() => {
+    const initTimer = setTimeout(() => setNowMs(Date.now()), 0);
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 15000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(timer);
+    };
+  }, []);
 
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
@@ -92,7 +124,7 @@ export default function TenderReceivePage() {
     const unsubTenders = subscribeToTenders((list) => {
       setTenders(filterTendersForUser(list, userProfile));
       setLoading(false);
-    }, TENDER_STATUS.TENDER_RECEIVE_RUN);
+    });
 
     const unsubBills = subscribeToBillingRecords(setBills);
     const unsubRules = subscribeToTenderRules(setTenderRules);
@@ -102,11 +134,6 @@ export default function TenderReceivePage() {
       unsubRules();
     };
   }, [userProfile]);
-
-  const billedTenderIds = useMemo(
-    () => new Set(bills.map((b) => b.tenderId)),
-    [bills]
-  );
 
   const billsByTender = useMemo(() => {
     const map = {};
@@ -143,14 +170,46 @@ export default function TenderReceivePage() {
     return map;
   }, [tenderRules]);
 
+  const scopedByContext = useMemo(
+    () => tenders.filter((t) => matchesHubContext(t, hubContext)),
+    [tenders, hubContext]
+  );
+
+  const isHoldTender = useMemo(() => {
+    const today = getTodayISO();
+    return (t) =>
+      t.status === TENDER_STATUS.TENDER_HOLD ||
+      (t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+        isTenderHoldTimeReached(t, today));
+  }, []);
+
+  const isRunTender = useMemo(() => {
+    const today = getTodayISO();
+    return (t) =>
+      t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+      !isTenderHoldTimeReached(t, today);
+  }, []);
+
+  const tabCounts = useMemo(
+    () => ({
+      run: scopedByContext.filter(isRunTender).length,
+      hold: scopedByContext.filter(isHoldTender).length,
+      end: scopedByContext.filter((t) => t.status === TENDER_STATUS.TENDER_END)
+        .length,
+    }),
+    [scopedByContext, isRunTender, isHoldTender]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const today = getTodayISO();
-    return tenders.filter((t) => {
-      if (!matchesHubContext(t, hubContext)) return false;
-      const isOverdueUnbilled =
-        t.tenderEndDate && t.tenderEndDate < today && !billedTenderIds.has(t.id);
-      if (isOverdueUnbilled) return false;
+    return scopedByContext.filter((t) => {
+      const inTab =
+        activeTab === "hold"
+          ? isHoldTender(t)
+          : activeTab === "end"
+          ? t.status === TENDER_STATUS.TENDER_END
+          : isRunTender(t);
+      if (!inTab) return false;
       return (
         !q ||
         (t.uniqueId || "").toLowerCase().includes(q) ||
@@ -159,7 +218,17 @@ export default function TenderReceivePage() {
         (t.departmentName || "").toLowerCase().includes(q)
       );
     });
-  }, [tenders, billedTenderIds, search, hubContext]);
+  }, [scopedByContext, activeTab, isRunTender, isHoldTender, search]);
+
+  const setTab = (tabKey) => {
+    setPage(1);
+    setSelectedIds([]);
+    if (tabKey === "run") {
+      router.push("/tender-receive");
+    } else {
+      router.push(`/tender-receive?tab=${tabKey}`);
+    }
+  };
 
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
 
@@ -238,10 +307,153 @@ export default function TenderReceivePage() {
     }
   };
 
+  const handleMoveToHold = async () => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const count = await moveTendersToHold(selectedTenders, {}, userProfile);
+      toast.success(`${count} tender(s) moved to Tender Hold.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to move to Tender Hold.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleMoveToFinalEnd = async () => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const count = await moveTendersToFinalEnd(selectedTenders, {}, userProfile);
+      toast.success(`${count} tender(s) marked as 100% End.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to mark 100% End.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleMoveToEnd = async () => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const count = await moveTendersToEnd(selectedTenders, {}, userProfile);
+      toast.success(`${count} tender(s) moved to Tender End.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to move to Tender End.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenRestoreOrExtend = () => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const today = getTodayISO();
+    const needsNewDate = selectedTenders.some((t) =>
+      isTenderHoldTimeReached(t, today)
+    );
+    if (needsNewDate) {
+      const firstEnd = selectedTenders[0]?.tenderEndDate || "";
+      setExtendEndDate(firstEnd && firstEnd > today ? firstEnd : "");
+      setExtendHoldDays("");
+      setExtendModalOpen(true);
+      return;
+    }
+    handleRestoreToRun("", "");
+  };
+
+  const handleRestoreToRun = async (newEndDate = "", newHoldDaysRaw = "") => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const today = getTodayISO();
+    if (newEndDate && newEndDate <= today) {
+      toast.error("Please select a future Tender End Date.");
+      return;
+    }
+    let parsedHoldDays = null;
+    let newHoldEndDate;
+    if (extendModalOpen) {
+      if (newHoldDaysRaw !== "") {
+        const parsed = Number(newHoldDaysRaw);
+        if (!Number.isInteger(parsed) || parsed < 1) {
+          toast.error("New Hold Time (Days) must be a whole number of at least 1 day.");
+          return;
+        }
+        const computed = addDaysISO(today, parsed);
+        if (newEndDate && computed > newEndDate) {
+          toast.error("New Hold Date cannot be after the Tender End Date.");
+          return;
+        }
+        parsedHoldDays = parsed;
+        newHoldEndDate = computed;
+      } else {
+        newHoldEndDate = "";
+      }
+    }
+    setSubmitting(true);
+    try {
+      const count = await resumeTendersToRun(
+        selectedTenders,
+        {
+          tenderEndDate: newEndDate,
+          holdDays: parsedHoldDays,
+          holdEndDate: newHoldEndDate,
+        },
+        userProfile
+      );
+      toast.success(`${count} tender(s) restored to Tender Run.`);
+      setExtendModalOpen(false);
+      setExtendEndDate("");
+      setExtendHoldDays("");
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to restore to Tender Run.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <DashboardShell>
       <div className="space-y-5">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { key: "run", label: "Tender Run", count: tabCounts.run },
+              { key: "hold", label: "Tender Hold", count: tabCounts.hold },
+              { key: "end", label: "Tender End", count: tabCounts.end },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  activeTab === item.key
+                    ? "bg-[#063b2b] text-white border-[#063b2b]"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                {item.label} ({item.count})
+              </button>
+            ))}
+          </div>
           <div className="relative max-w-md">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -258,12 +470,24 @@ export default function TenderReceivePage() {
         </div>
 
         {loading ? (
-          <LoadingSpinner label="Loading awarded tenders..." />
+          <LoadingSpinner label="Loading tenders..." />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={CheckCircle2}
-            title="No tenders in Tender Run"
-            description="Tenders marked as Tender Run from Tender Fill appear here."
+            title={
+              activeTab === "hold"
+                ? "No tenders in Tender Hold"
+                : activeTab === "end"
+                ? "No tenders in Tender End"
+                : "No tenders in Tender Run"
+            }
+            description={
+              activeTab === "hold"
+                ? "Hold Time / End Time 0 hone par tenders automatic Tender Hold me aa jayengi."
+                : activeTab === "end"
+                ? "Tenders moved to Tender End appear here."
+                : "Tenders marked as Tender Run from Tender Fill appear here."
+            }
           />
         ) : (
           <div className="ledger-table-wrap">
@@ -299,6 +523,8 @@ export default function TenderReceivePage() {
                     <th>8</th>
                     <th>9</th>
                     <th>10</th>
+                    <th>11</th>
+                    <th>12</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th></th>
@@ -310,6 +536,8 @@ export default function TenderReceivePage() {
                     <th>Location, Dept &amp; Work Type</th>
                     <th className="text-right">Tender Value</th>
                     <th className="text-right">EMD</th>
+                    <th className="text-right">Security Deposit</th>
+                    <th className="text-right">Total</th>
                     <th>Start, End &amp; Result Date</th>
                     <th>Rule</th>
                     <th className="text-right">Action</th>
@@ -320,13 +548,37 @@ export default function TenderReceivePage() {
                     <td></td>
                     <td>TOTAL</td>
                     <td colSpan={5}>
-                      {filtered.length} Tender(s) Awarded / Running
+                      {filtered.length} Tender(s) in{" "}
+                      {activeTab === "hold"
+                        ? "Tender Hold"
+                        : activeTab === "end"
+                        ? "Tender End"
+                        : "Tender Run"}
                     </td>
                     <td className="text-right whitespace-nowrap">
                       {formatCurrency(filtered.reduce((s, x) => s + Number(x.tenderValue || 0), 0))}
                     </td>
                     <td className="text-right whitespace-nowrap">
                       {formatCurrency(filtered.reduce((s, x) => s + Number(x.emdAmount || 0), 0))}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(
+                        filtered.reduce(
+                          (s, x) => s + Number(x.securityDepositAmount || 0),
+                          0
+                        )
+                      )}
+                    </td>
+                    <td className="text-right whitespace-nowrap font-bold text-[#063b2b]">
+                      {formatCurrency(
+                        filtered.reduce(
+                          (s, x) =>
+                            s +
+                            Number(x.emdAmount || 0) +
+                            Number(x.securityDepositAmount || 0),
+                          0
+                        )
+                      )}
                     </td>
                     <td colSpan={3} className="text-center">-</td>
                   </tr>
@@ -426,6 +678,26 @@ export default function TenderReceivePage() {
                         <td className="text-right whitespace-nowrap">
                           {formatCurrency(t.emdAmount)}
                         </td>
+                        <td className="text-right whitespace-nowrap">
+                          <div className="font-medium text-indigo-800">
+                            {formatCurrency(t.securityDepositAmount || 0)}
+                          </div>
+                          {t.securityDepositMode &&
+                            t.securityDepositMode !== "NONE" && (
+                              <div className="text-[10px] text-slate-500">
+                                {t.securityDepositMode}
+                                {Number(t.securityDepositPercent || 0) > 0
+                                  ? ` (${t.securityDepositPercent}%)`
+                                  : ""}
+                              </div>
+                            )}
+                        </td>
+                        <td className="text-right font-bold text-[#063b2b] whitespace-nowrap">
+                          {formatCurrency(
+                            Number(t.emdAmount || 0) +
+                              Number(t.securityDepositAmount || 0)
+                          )}
+                        </td>
                         <td className="whitespace-nowrap">
                           <div className="text-[11px] text-slate-700">
                             <span className="font-semibold text-slate-500">START:</span>{" "}
@@ -435,10 +707,64 @@ export default function TenderReceivePage() {
                             <span className="font-semibold text-slate-500">END:</span>{" "}
                             {formatDate(t.tenderEndDate)}
                           </div>
+                          {t.holdEndDate && (
+                            <div className="text-[11px] text-amber-800 font-medium">
+                              <span className="font-semibold text-amber-700">HOLD:</span>{" "}
+                              {formatDate(t.holdEndDate)}
+                              {t.holdDays ? ` (${t.holdDays}d)` : ""}
+                            </div>
+                          )}
                           <div className="text-[11px] text-[#0b6e4f]">
                             <span className="font-semibold">RES:</span>{" "}
                             {formatDate(t.resultDate)}
                           </div>
+                          {(() => {
+                            const holdTargetDate = t.holdEndDate || t.tenderEndDate;
+                            const holdParts =
+                              holdTargetDate && nowMs !== null
+                                ? getTimeRemainingParts(holdTargetDate, nowMs)
+                                : null;
+                            const endParts =
+                              nowMs !== null &&
+                              t.holdEndDate &&
+                              t.tenderEndDate &&
+                              t.holdEndDate !== t.tenderEndDate
+                                ? getTimeRemainingParts(t.tenderEndDate, nowMs)
+                                : null;
+
+                            if (!holdParts && !endParts) return null;
+
+                            return (
+                              <div className="flex flex-col items-start gap-1 mt-1">
+                                {holdParts && (
+                                  <span
+                                    className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                      holdParts.isExpired
+                                        ? "bg-amber-100 text-amber-900 border border-amber-300"
+                                        : "bg-emerald-50 text-[#065f46] border border-emerald-200"
+                                    }`}
+                                  >
+                                    {holdParts.isExpired
+                                      ? "Hold Time: 0d 0h 0m (Hold)"
+                                      : `Hold in: ${holdParts.days}d ${holdParts.hours}h ${holdParts.minutes}m`}
+                                  </span>
+                                )}
+                                {endParts && (
+                                  <span
+                                    className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                      endParts.isExpired
+                                        ? "bg-rose-100 text-rose-800 border border-rose-200"
+                                        : "bg-slate-100 text-slate-700 border border-slate-200"
+                                    }`}
+                                  >
+                                    {endParts.isExpired
+                                      ? "End: 0d 0h 0m"
+                                      : `End in: ${endParts.days}d ${endParts.hours}h ${endParts.minutes}m`}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="whitespace-nowrap">
                           <div className="flex flex-col items-stretch gap-1 min-w-[95px]">
@@ -511,21 +837,121 @@ export default function TenderReceivePage() {
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleOpenBillModal}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  {submitting
-                    ? "SENDING..."
-                    : `SEND TO 26 REPORT ${
-                        selectedTenders.length > 0 ? `(${selectedTenders.length})` : ""
-                      }`}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+              {activeTab === "run" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleOpenBillModal}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      {submitting
+                        ? "SENDING..."
+                        : `SEND TO 26 REPORT ${
+                            selectedTenders.length > 0
+                              ? `(${selectedTenders.length})`
+                              : ""
+                          }`}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleMoveToEnd}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      SEND TO TENDER END{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+
+              {activeTab === "hold" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleOpenBillModal}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      SEND TO 26 REPORT{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleOpenRestoreOrExtend}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#063b2b] hover:bg-[#0b5a41] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      EXTEND / SEND TO TENDER RUN{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleMoveToEnd}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      SEND TO TENDER END{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+
+              {activeTab === "end" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleMoveToHold}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      SEND TO TENDER HOLD{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleMoveToFinalEnd}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    <span>
+                      100% END{" "}
+                      {selectedTenders.length > 0
+                        ? `(${selectedTenders.length})`
+                        : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
             </div>
             {selectedTenders.length === 0 && (
               <p className="text-xs text-slate-500">
@@ -811,6 +1237,68 @@ export default function TenderReceivePage() {
         })()}
       </Modal>
 
+      <Modal
+        isOpen={extendModalOpen}
+        onClose={() => setExtendModalOpen(false)}
+        title="Extend Hold / Tender End Date"
+        subtitle="Is tender ka Hold / End Time 0 ho chuka hai. Tender Run me wapas bhejne ke liye nayi End Date / Hold Time set karein."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setExtendModalOpen(false)}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting || !extendEndDate}
+              onClick={() => handleRestoreToRun(extendEndDate, extendHoldDays)}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0b6e4f] hover:bg-[#065f46] rounded-lg disabled:opacity-50"
+            >
+              {submitting ? "Updating..." : "Update & Move to Run"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Tender End Date <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="date"
+              required
+              value={extendEndDate}
+              onChange={(e) => setExtendEndDate(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              New Hold Time (Days from Today) — Optional
+            </label>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={extendHoldDays}
+              onChange={(e) => setExtendHoldDays(e.target.value)}
+              placeholder="Leave blank to run until End Date"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+            />
+            {extendHoldDays && Number(extendHoldDays) >= 1 && (
+              <p className="text-[11px] text-amber-800 font-medium mt-1">
+                New Auto Hold Date:{" "}
+                {formatDate(addDaysISO(getTodayISO(), Number(extendHoldDays)))}
+              </p>
+            )}
+          </div>
+        </div>
+      </Modal>
+
       <TenderBillReportModal
         isOpen={Boolean(reportTender)}
         onClose={() => setReportTender(null)}
@@ -840,5 +1328,19 @@ export default function TenderReceivePage() {
         bills={bills}
       />
     </DashboardShell>
+  );
+}
+
+export default function TenderReceivePage() {
+  return (
+    <Suspense
+      fallback={
+        <DashboardShell>
+          <LoadingSpinner label="Loading Tender Run..." />
+        </DashboardShell>
+      }
+    >
+      <TenderReceiveContent />
+    </Suspense>
   );
 }

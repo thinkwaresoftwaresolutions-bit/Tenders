@@ -109,12 +109,7 @@ export default function FirmsPage() {
 
   const filtered = firms.filter((f) => {
     const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (f.firmName || "").toLowerCase().includes(q) ||
-      (f.registrationNumber || "").toLowerCase().includes(q) ||
-      (f.gstNumber || "").toLowerCase().includes(q) ||
-      (f.contactPerson || "").toLowerCase().includes(q);
+    const matchesSearch = !q || (f.firmName || "").toLowerCase().includes(q);
     const matchesStatus =
       statusFilter === "ALL" ||
       (statusFilter === "ACTIVE" && f.active !== false) ||
@@ -151,7 +146,7 @@ export default function FirmsPage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by firm name, registration no, GST, contact..."
+              placeholder="Search by firm name..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>
@@ -187,18 +182,10 @@ export default function FirmsPage() {
                     <th>1</th>
                     <th>2</th>
                     <th>3</th>
-                    <th>4</th>
-                    <th>5</th>
-                    <th>6</th>
-                    <th>7</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th>SN</th>
                     <th>Firm Name</th>
-                    <th>Registration No.</th>
-                    <th>GST / PAN</th>
-                    <th>Contact Person</th>
-                    <th>Mobile / Email</th>
                     <th>Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -206,7 +193,7 @@ export default function FirmsPage() {
                 <tbody>
                   <tr className="ledger-total-row">
                     <td>TOTAL</td>
-                    <td colSpan={7}>{filtered.length} Firm(s) Registered</td>
+                    <td colSpan={3}>{filtered.length} Firm(s) Registered</td>
                   </tr>
                   {paginated.map((firm, idx) => (
                     <tr key={firm.id}>
@@ -215,20 +202,6 @@ export default function FirmsPage() {
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900">
                         {firm.firmName}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {firm.registrationNumber || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <div>{firm.gstNumber || "-"}</div>
-                        <div className="text-[11px] text-slate-400">{firm.panNumber || "-"}</div>
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">
-                        {firm.contactPerson || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <div>{firm.mobileNumber || "-"}</div>
-                        <div className="text-[11px] text-slate-400">{firm.email || "-"}</div>
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={firm.active !== false} type="active" />
@@ -338,40 +311,12 @@ export default function FirmsPage() {
         {viewFirm && (
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <dt className="text-slate-500">Registration Number</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.registrationNumber || "-"}</dd>
+              <dt className="text-slate-500">Firm Name</dt>
+              <dd className="font-semibold text-slate-900 mt-0.5">{viewFirm.firmName}</dd>
             </div>
             <div>
               <dt className="text-slate-500">Status</dt>
               <dd className="mt-0.5"><StatusBadge status={viewFirm.active !== false} type="active" /></dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">GST Number</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.gstNumber || "-"}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">PAN Number</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.panNumber || "-"}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Contact Person</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.contactPerson || "-"}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Mobile Number</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.mobileNumber || "-"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-slate-500">Email</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.email || "-"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-slate-500">Address</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.address || "-"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-slate-500">Remarks</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewFirm.remarks || "-"}</dd>
             </div>
           </dl>
         )}

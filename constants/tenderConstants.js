@@ -3,6 +3,9 @@ export const TENDER_STATUS = {
   TENDER_READY: "TENDER_READY",
   TENDER_FILL: "TENDER_FILL",
   TENDER_RECEIVE_RUN: "TENDER_RECEIVE_RUN",
+  TENDER_HOLD: "TENDER_HOLD",
+  TENDER_END: "TENDER_END",
+  TENDER_FINAL_END: "TENDER_FINAL_END",
   TENDER_NOT_RECEIVE: "TENDER_NOT_RECEIVE",
 };
 
@@ -11,6 +14,9 @@ export const TENDER_STATUS_LABELS = {
   [TENDER_STATUS.TENDER_READY]: "Tender Ready",
   [TENDER_STATUS.TENDER_FILL]: "Tender Fill",
   [TENDER_STATUS.TENDER_RECEIVE_RUN]: "Tender Run",
+  [TENDER_STATUS.TENDER_HOLD]: "Tender Hold",
+  [TENDER_STATUS.TENDER_END]: "Tender End",
+  [TENDER_STATUS.TENDER_FINAL_END]: "100% End",
   [TENDER_STATUS.TENDER_NOT_RECEIVE]: "Tender Fight (Not Award)",
 };
 
@@ -19,6 +25,9 @@ export const TENDER_STATUS_COLORS = {
   [TENDER_STATUS.TENDER_READY]: "bg-emerald-50 text-[#0b6e4f] border-emerald-200",
   [TENDER_STATUS.TENDER_FILL]: "bg-indigo-50 text-indigo-700 border-indigo-200",
   [TENDER_STATUS.TENDER_RECEIVE_RUN]: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  [TENDER_STATUS.TENDER_HOLD]: "bg-amber-50 text-amber-700 border-amber-200",
+  [TENDER_STATUS.TENDER_END]: "bg-rose-50 text-rose-700 border-rose-200",
+  [TENDER_STATUS.TENDER_FINAL_END]: "bg-rose-100 text-rose-900 border-rose-300",
   [TENDER_STATUS.TENDER_NOT_RECEIVE]: "bg-rose-50 text-rose-700 border-rose-200",
 };
 

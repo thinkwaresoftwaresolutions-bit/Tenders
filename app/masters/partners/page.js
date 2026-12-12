@@ -179,8 +179,6 @@ export default function PartnersPage() {
     const matchesSearch =
       !q ||
       (p.partnerName || "").toLowerCase().includes(q) ||
-      (p.mobileNumber || "").toLowerCase().includes(q) ||
-      (p.email || "").toLowerCase().includes(q) ||
       firmNamesText.includes(q);
     const matchesFirm =
       firmFilter === "ALL" || getPartnerFirmIds(p).includes(firmFilter);
@@ -215,7 +213,7 @@ export default function PartnersPage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search partner name, mobile, email, firm..."
+              placeholder="Search partner name, firm..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>
@@ -255,15 +253,11 @@ export default function PartnersPage() {
                     <th>2</th>
                     <th>3</th>
                     <th>4</th>
-                    <th>5</th>
-                    <th>6</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th>SN</th>
                     <th>Partner Name</th>
                     <th>Associated Firms</th>
-                    <th>Mobile Number</th>
-                    <th>Email</th>
                     <th>Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -271,7 +265,7 @@ export default function PartnersPage() {
                 <tbody>
                   <tr className="ledger-total-row">
                     <td>TOTAL</td>
-                    <td colSpan={6}>{filtered.length} Partner(s)</td>
+                    <td colSpan={4}>{filtered.length} Partner(s)</td>
                   </tr>
                   {paginated.map((partner, idx) => (
                     <tr key={partner.id}>
@@ -296,12 +290,6 @@ export default function PartnersPage() {
                             ))}
                           </div>
                         )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {partner.mobileNumber || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {partner.email || "-"}
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={partner.active !== false} type="active" />
@@ -493,22 +481,6 @@ export default function PartnersPage() {
             <div>
               <dt className="text-slate-500">Status</dt>
               <dd className="mt-0.5"><StatusBadge status={viewPartner.active !== false} type="active" /></dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Mobile Number</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewPartner.mobileNumber || "-"}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Email</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewPartner.email || "-"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-slate-500">Address</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewPartner.address || "-"}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-slate-500">Remarks</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{viewPartner.remarks || "-"}</dd>
             </div>
           </dl>
         )}

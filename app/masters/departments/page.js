@@ -128,12 +128,7 @@ export default function DepartmentsPage() {
 
   const filtered = departments.filter((d) => {
     const q = search.trim().toLowerCase();
-    return (
-      !q ||
-      (d.departmentName || "").toLowerCase().includes(q) ||
-      (d.departmentCode || "").toLowerCase().includes(q) ||
-      (d.contactPerson || "").toLowerCase().includes(q)
-    );
+    return !q || (d.departmentName || "").toLowerCase().includes(q);
   });
 
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -164,7 +159,7 @@ export default function DepartmentsPage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search department name, code, contact..."
+              placeholder="Search by department name..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>
@@ -188,18 +183,10 @@ export default function DepartmentsPage() {
                     <th>1</th>
                     <th>2</th>
                     <th>3</th>
-                    <th>4</th>
-                    <th>5</th>
-                    <th>6</th>
-                    <th>7</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th>SN</th>
                     <th>Department Name</th>
-                    <th>Code</th>
-                    <th>Contact Person</th>
-                    <th>Phone Number</th>
-                    <th>Address</th>
                     <th>Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -207,7 +194,7 @@ export default function DepartmentsPage() {
                 <tbody>
                   <tr className="ledger-total-row">
                     <td>TOTAL</td>
-                    <td colSpan={7}>{filtered.length} Department(s)</td>
+                    <td colSpan={3}>{filtered.length} Department(s)</td>
                   </tr>
                   {paginated.map((dept, idx) => (
                     <tr key={dept.id}>
@@ -216,18 +203,6 @@ export default function DepartmentsPage() {
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900">
                         {dept.departmentName}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 font-mono">
-                        {dept.departmentCode || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">
-                        {dept.contactPerson || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {dept.phoneNumber || "-"}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 max-w-xs truncate">
-                        {dept.address || "-"}
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={dept.active !== false} type="active" />

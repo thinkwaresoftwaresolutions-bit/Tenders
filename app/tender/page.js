@@ -73,7 +73,7 @@ export default function TenderHubPage() {
       },
       {
         id: "overdue-tenders",
-        label: "END TENDERS",
+        label: "100% END TENDER",
         href: "/overdue-tenders",
         icon: Clock,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],

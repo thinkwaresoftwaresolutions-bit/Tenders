@@ -11,7 +11,11 @@ import {
   TENDER_STATUS,
   USER_ROLES,
 } from "@/constants/tenderConstants";
-import { subscribeToTenders, filterTendersForUser } from "@/services/tenderService";
+import {
+  subscribeToTenders,
+  filterTendersForUser,
+  isTenderHoldTimeReached,
+} from "@/services/tenderService";
 import { subscribeToBillingRecords, isBillRecordOverdue } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { recordMatchesPartner } from "@/services/partnerService";
@@ -124,7 +128,11 @@ function getPageTitle(pathname, tab) {
   if (pathname.startsWith("/tender-search")) return "1. TENDER FIGHT (BID AWARD)";
   if (pathname.startsWith("/tender-ready")) return "2. TENDER READY";
   if (pathname.startsWith("/tender-fill")) return "3. TENDER FILL";
-  if (pathname.startsWith("/tender-receive")) return "1. TENDER RUN";
+  if (pathname.startsWith("/tender-receive")) {
+    if (tab === "hold") return "2. TENDER HOLD";
+    if (tab === "end") return "3. TENDER END";
+    return "1. TENDER RUN";
+  }
   if (pathname.startsWith("/tender-not-receive")) return "1. TENDER FIGHT (NOT AWARD)";
   if (pathname.startsWith("/bills")) {
     if (tab === "current-bill") return "1. MAKE CURRENT BILL";
@@ -136,7 +144,7 @@ function getPageTitle(pathname, tab) {
     if (tab === "received") return "7. BILL RECEIVE";
     return "26 REPORT ALL MONTH";
   }
-  if (pathname.startsWith("/overdue-tenders")) return "1. END TENDERS";
+  if (pathname.startsWith("/overdue-tenders")) return "1. 100% END TENDER";
   if (pathname.startsWith("/emd")) {
     if (tab === "receive") return "3. EMD RECEIVE";
     return "2. EMD APPLICATION SEND DEPT";
@@ -229,10 +237,11 @@ export function PageContextBar() {
 
     const overdueUnbilledTendersCount = scopedTenders.filter(
       (t) =>
-        t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
-        !billedTenderIds.has(t.id) &&
-        t.tenderEndDate &&
-        t.tenderEndDate < today
+        t.status === TENDER_STATUS.TENDER_FINAL_END ||
+        (t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+          !billedTenderIds.has(t.id) &&
+          t.tenderEndDate &&
+          t.tenderEndDate < today)
     ).length;
 
     const overdueCount =
@@ -242,8 +251,16 @@ export function PageContextBar() {
       if (st === TENDER_STATUS.TENDER_RECEIVE_RUN) {
         return scopedTenders.filter(
           (t) =>
-            t.status === st &&
-            !(t.tenderEndDate && t.tenderEndDate < today && !billedTenderIds.has(t.id))
+            t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+            !isTenderHoldTimeReached(t, today)
+        ).length;
+      }
+      if (st === TENDER_STATUS.TENDER_HOLD) {
+        return scopedTenders.filter(
+          (t) =>
+            t.status === TENDER_STATUS.TENDER_HOLD ||
+            (t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+              isTenderHoldTimeReached(t, today))
         ).length;
       }
       return scopedTenders.filter((t) => t.status === st).length;
@@ -270,6 +287,16 @@ export function PageContextBar() {
           TENDER_STATUS.TENDER_RECEIVE_RUN
         )})`,
         href: "/tender-receive",
+      },
+      {
+        section: "tender-run",
+        label: `TENDER HOLD (${countStatus(TENDER_STATUS.TENDER_HOLD)})`,
+        href: "/tender-receive?tab=hold",
+      },
+      {
+        section: "tender-run",
+        label: `TENDER END (${countStatus(TENDER_STATUS.TENDER_END)})`,
+        href: "/tender-receive?tab=end",
       },
       {
         section: "tender-not-award",
@@ -320,7 +347,7 @@ export function PageContextBar() {
       },
       {
         section: "overdue",
-        label: `END TENDERS (${overdueCount})`,
+        label: `100% END TENDER (${overdueCount})`,
         href: "/overdue-tenders",
       },
       {

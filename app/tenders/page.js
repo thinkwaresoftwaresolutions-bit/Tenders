@@ -23,7 +23,10 @@ import {
   TenderLedgerButton,
   TenderLedgerModal,
 } from "@/components/common/TenderLedgerModal";
-import { getTenderById } from "@/services/tenderService";
+import {
+  getTenderById,
+  getEffectiveTenderStatus,
+} from "@/services/tenderService";
 import { getTenderActivityLogs } from "@/services/activityService";
 import { getBillingRecordsForTender } from "@/services/billingService";
 import { getEmdRecordsForTender } from "@/services/emdService";
@@ -115,7 +118,10 @@ function TenderDetailContent() {
                   <h1 className="text-xl font-bold text-slate-900 font-mono">
                     {tender.uniqueId}
                   </h1>
-                  <StatusBadge status={tender.status} type="tender" />
+                  <StatusBadge
+                    status={getEffectiveTenderStatus(tender)}
+                    type="tender"
+                  />
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Tender No: {tender.tenderNumber} • {tender.firmName}
@@ -169,6 +175,28 @@ function TenderDetailContent() {
                   <dt className="text-slate-500">EMD Amount</dt>
                   <dd className="font-bold text-[#0b6e4f] mt-0.5">{formatCurrency(tender.emdAmount)}</dd>
                 </div>
+                {(Number(tender.securityDepositAmount || 0) > 0 ||
+                  (tender.securityDepositMode &&
+                    tender.securityDepositMode !== "NONE")) && (
+                  <div>
+                    <dt className="text-slate-500">Security Deposit</dt>
+                    <dd className="font-bold text-indigo-700 mt-0.5">
+                      {formatCurrency(tender.securityDepositAmount || 0)}
+                      {tender.securityDepositMode &&
+                      tender.securityDepositMode !== "NONE"
+                        ? ` (${tender.securityDepositMode})`
+                        : ""}
+                      {Number(tender.securityDepositPercent || 0) > 0
+                        ? ` • ${tender.securityDepositPercent}%`
+                        : ""}
+                    </dd>
+                    {tender.securityDepositRemarks && (
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {tender.securityDepositRemarks}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div>
                   <dt className="text-slate-500">Start Date</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDate(tender.tenderStartDate)}</dd>
@@ -177,6 +205,16 @@ function TenderDetailContent() {
                   <dt className="text-slate-500">End Date</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDate(tender.tenderEndDate)}</dd>
                 </div>
+                {(tender.holdEndDate || tender.holdDays) && (
+                  <div>
+                    <dt className="text-slate-500">Hold Time</dt>
+                    <dd className="font-semibold text-amber-700 mt-0.5">
+                      {tender.holdDays ? `${tender.holdDays} day(s)` : ""}
+                      {tender.holdDays && tender.holdEndDate ? " • " : ""}
+                      {tender.holdEndDate ? formatDate(tender.holdEndDate) : ""}
+                    </dd>
+                  </div>
+                )}
                 {tender.readyDate && (
                   <div>
                     <dt className="text-slate-500">Ready Date</dt>

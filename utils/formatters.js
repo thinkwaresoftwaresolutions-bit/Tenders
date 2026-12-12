@@ -47,14 +47,67 @@ export function formatDateTime(value) {
   }
 }
 
+export function parseISODateLocal(dateStr) {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const parsed = new Date(y, m - 1, d);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== y ||
+    parsed.getMonth() !== m - 1 ||
+    parsed.getDate() !== d
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+export function addDaysISO(dateStr, days) {
+  const base = parseISODateLocal(dateStr);
+  const numDays = Number(days);
+  if (!base || !Number.isFinite(numDays)) return "";
+  const copy = new Date(base.getTime());
+  copy.setDate(copy.getDate() + Math.trunc(numDays));
+  const y = copy.getFullYear();
+  const m = String(copy.getMonth() + 1).padStart(2, "0");
+  const d = String(copy.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function getDaysBetween(startDateStr, endDateStr) {
+  const start = parseISODateLocal(startDateStr);
+  const end = parseISODateLocal(endDateStr);
+  if (!start || !end) return null;
+  const diffMs = end.getTime() - start.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+export function getTimeRemainingParts(targetDateStr, nowMs = Date.now()) {
+  const target = parseISODateLocal(targetDateStr);
+  if (!target) return null;
+  const diffMs = target.getTime() - nowMs;
+  if (diffMs <= 0) {
+    return { totalMs: 0, days: 0, hours: 0, minutes: 0, isExpired: true };
+  }
+  const totalMinutes = Math.ceil(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  return { totalMs: diffMs, days, hours, minutes, isExpired: false };
+}
+
 export function getDaysRemaining(endDateStr) {
   if (!endDateStr) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const end = new Date(`${endDateStr}T00:00:00`);
+  const end = parseISODateLocal(endDateStr) || new Date(`${endDateStr}T00:00:00`);
   if (Number.isNaN(end.getTime())) return null;
   const diffMs = end.getTime() - today.getTime();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
 export function getTodayISO() {

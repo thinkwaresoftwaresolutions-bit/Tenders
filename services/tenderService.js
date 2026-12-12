@@ -20,6 +20,7 @@ import { uploadFileToStorage, deleteFileFromStorage } from "@/services/storageSe
 import { logActivity } from "@/services/activityService";
 import { createNotification } from "@/services/notificationService";
 import { buildRecordPartnerFields } from "@/services/partnerService";
+import { addDaysISO, getTodayISO } from "@/utils/formatters";
 import {
   deleteLocalDoc,
   getLocalDoc,
@@ -144,6 +145,12 @@ export async function createTender(data, file, user) {
     tenderValue: Number(data.tenderValue || 0),
     tenderStartDate: data.tenderStartDate || "",
     tenderEndDate: data.tenderEndDate || "",
+    holdDays: null,
+    holdEndDate: "",
+    securityDepositMode: "",
+    securityDepositPercent: 0,
+    securityDepositAmount: 0,
+    securityDepositRemarks: "",
     ...docMeta,
     remarks: (data.remarks || "").trim(),
     status: TENDER_STATUS.TENDER_SEARCH,
@@ -324,6 +331,175 @@ export async function deleteTender(tender, user) {
     performedByName: user?.name || user?.email || "User",
     remarks: `Deleted from ${tender.status}`,
   });
+}
+
+export function isTenderEndTimeReached(tender, today = getTodayISO()) {
+  if (!tender?.tenderEndDate) return false;
+  return tender.tenderEndDate <= today;
+}
+
+export function isTenderHoldTimeReached(tender, today = getTodayISO()) {
+  if (tender?.holdEndDate) {
+    return tender.holdEndDate <= today || isTenderEndTimeReached(tender, today);
+  }
+  return isTenderEndTimeReached(tender, today);
+}
+
+export function getEffectiveTenderStatus(tender, today = getTodayISO()) {
+  if (!tender) return "";
+  if (
+    tender.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
+    isTenderHoldTimeReached(tender, today)
+  ) {
+    return TENDER_STATUS.TENDER_HOLD;
+  }
+  return tender.status || "";
+}
+
+async function bulkTransitionTenderStage(
+  tenders,
+  {
+    allowedFrom,
+    nextStatus,
+    dateField,
+    remarksField,
+    actionName,
+    actionDate = "",
+    remarks = "",
+    extraUpdates = {},
+    emptyError = "No eligible tenders selected.",
+  },
+  user
+) {
+  const eligible = tenders.filter((t) => allowedFrom.includes(t.status));
+  if (eligible.length === 0) {
+    throw new Error(emptyError);
+  }
+  const dateVal = actionDate || getTodayISO();
+  const remarksVal = (remarks || "").trim();
+  const payload = {
+    status: nextStatus,
+    ...(dateField ? { [dateField]: dateVal } : {}),
+    ...(remarksField ? { [remarksField]: remarksVal } : {}),
+    ...extraUpdates,
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    eligible.forEach((tender) => updateLocalDoc(COLLECTION, tender.id, payload));
+  } else {
+    const batch = writeBatch(db);
+    eligible.forEach((tender) => {
+      batch.update(doc(db, COLLECTION, tender.id), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+
+  await Promise.all(
+    eligible.map((tender) =>
+      logActivity({
+        tenderId: tender.id,
+        tenderUniqueId: tender.uniqueId,
+        tenderNumber: tender.tenderNumber,
+        previousStatus: tender.status,
+        newStatus: nextStatus,
+        actionName,
+        actionDate: dateVal,
+        performedBy: user?.uid || "",
+        performedByName: user?.name || user?.email || "User",
+        remarks: remarksVal || actionName,
+      })
+    )
+  );
+
+  return eligible.length;
+}
+
+export async function moveTendersToHold(tenders, { remarks = "" } = {}, user) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [TENDER_STATUS.TENDER_RECEIVE_RUN, TENDER_STATUS.TENDER_END],
+      nextStatus: TENDER_STATUS.TENDER_HOLD,
+      dateField: "tenderHoldDate",
+      remarksField: "tenderHoldRemarks",
+      actionName: "Moved to Tender Hold",
+      remarks,
+      emptyError: "Select tenders to move to Tender Hold.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToFinalEnd(tenders, { remarks = "" } = {}, user) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [TENDER_STATUS.TENDER_END, TENDER_STATUS.TENDER_HOLD],
+      nextStatus: TENDER_STATUS.TENDER_FINAL_END,
+      dateField: "tenderFinalEndDate",
+      remarksField: "tenderFinalEndRemarks",
+      actionName: "Marked 100% End",
+      remarks,
+      emptyError: "Select tenders in Tender End to mark 100% End.",
+    },
+    user
+  );
+}
+
+export async function resumeTendersToRun(
+  tenders,
+  { tenderEndDate = "", holdDays = null, holdEndDate = undefined, remarks = "" } = {},
+  user
+) {
+  const extraUpdates = {
+    ...(tenderEndDate ? { tenderEndDate } : {}),
+    ...(holdEndDate !== undefined
+      ? {
+          holdEndDate,
+          holdDays:
+            holdDays !== null && holdDays !== "" && Number(holdDays) > 0
+              ? Number(holdDays)
+              : null,
+        }
+      : {}),
+  };
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_HOLD,
+        TENDER_STATUS.TENDER_END,
+        TENDER_STATUS.TENDER_RECEIVE_RUN,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_RECEIVE_RUN,
+      dateField: "tenderResumeDate",
+      remarksField: "tenderResumeRemarks",
+      actionName: "Extended / Restored to Tender Run",
+      remarks,
+      extraUpdates,
+      emptyError: "Select tenders from Tender Hold or Tender End to restore.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToEnd(tenders, { remarks = "" } = {}, user) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [TENDER_STATUS.TENDER_RECEIVE_RUN, TENDER_STATUS.TENDER_HOLD],
+      nextStatus: TENDER_STATUS.TENDER_END,
+      dateField: "tenderManualEndDate",
+      remarksField: "tenderEndRemarks",
+      actionName: "Moved to Tender End",
+      remarks,
+      emptyError: "Select tenders from Tender Run or Tender Hold to move to Tender End.",
+    },
+    user
+  );
 }
 
 export async function bulkMoveToReady(tenders, { readyDate, remarks }, user) {
@@ -533,6 +709,8 @@ export async function markTenderReceiveRun(
     resultDate,
     tenderStartDate,
     tenderEndDate,
+    holdDays = null,
+    holdEndDate = "",
     noOfBills = 1,
     remarks,
     tntInformation,
@@ -541,6 +719,10 @@ export async function markTenderReceiveRun(
     tntXyzPercent,
     tntFirmAmount,
     tntXyzAmount,
+    securityDepositMode,
+    securityDepositPercent,
+    securityDepositAmount,
+    securityDepositRemarks,
     deptHeadName,
     deptHeadMobile,
     tenderHeadName,
@@ -579,9 +761,23 @@ export async function markTenderReceiveRun(
     };
   }
 
+  const effectiveStartDate = tenderStartDate || tender.tenderStartDate || "";
+  const effectiveEndDate = tenderEndDate || tender.tenderEndDate || "";
+  const parsedHoldDays =
+    holdDays !== null && holdDays !== "" && Number(holdDays) > 0
+      ? Math.floor(Number(holdDays))
+      : null;
+  const computedHoldEndDate =
+    holdEndDate ||
+    (parsedHoldDays && effectiveStartDate
+      ? addDaysISO(effectiveStartDate, parsedHoldDays)
+      : "");
+
   const dateUpdates = {
-    tenderStartDate: tenderStartDate || tender.tenderStartDate || "",
-    tenderEndDate: tenderEndDate || tender.tenderEndDate || "",
+    tenderStartDate: effectiveStartDate,
+    tenderEndDate: effectiveEndDate,
+    holdDays: parsedHoldDays,
+    holdEndDate: computedHoldEndDate,
     tntInformation: (tntInformation ?? tender.tntInformation ?? tender.firmName ?? "").trim(),
     tntXyz: (tntXyz ?? tender.tntXyz ?? "").trim(),
     tntFirmPercent: Number(tntFirmPercent ?? tender.tntFirmPercent ?? 70),
@@ -600,6 +796,22 @@ export async function markTenderReceiveRun(
           Number(tntXyzPercent ?? tender.tntXyzPercent ?? 30)) /
           100)
     ),
+    securityDepositMode: (
+      securityDepositMode ??
+      tender.securityDepositMode ??
+      ""
+    ).trim(),
+    securityDepositPercent: Number(
+      securityDepositPercent ?? tender.securityDepositPercent ?? 0
+    ),
+    securityDepositAmount: Number(
+      securityDepositAmount ?? tender.securityDepositAmount ?? 0
+    ),
+    securityDepositRemarks: (
+      securityDepositRemarks ??
+      tender.securityDepositRemarks ??
+      ""
+    ).trim(),
     deptHeadName: (deptHeadName ?? tender.deptHeadName ?? "").trim(),
     deptHeadMobile: (deptHeadMobile ?? tender.deptHeadMobile ?? "").trim(),
     tenderHeadName: (tenderHeadName ?? tender.tenderHeadName ?? "").trim(),
@@ -616,6 +828,14 @@ export async function markTenderReceiveRun(
     ...dateUpdates,
     ...runDocMeta,
     resultRemarks: (remarks || "").trim(),
+  };
+
+  const childSplitZeroAmounts = {
+    tenderValue: 0,
+    emdAmount: 0,
+    tntFirmAmount: 0,
+    tntXyzAmount: 0,
+    securityDepositAmount: 0,
   };
 
   if (!isFirebaseConfigured || !db) {
@@ -643,6 +863,7 @@ export async function markTenderReceiveRun(
         insertLocalDoc(COLLECTION, {
           ...cloneSource,
           ...commonRunFields,
+          ...childSplitZeroAmounts,
           uniqueId: splitUniqueIds[i],
           baseUniqueId,
           parentTenderId: tender.id,
@@ -682,6 +903,7 @@ export async function markTenderReceiveRun(
           transaction.set(childRef, {
             ...sourceData,
             ...commonRunFields,
+            ...childSplitZeroAmounts,
             uniqueId: splitUniqueIds[i],
             baseUniqueId,
             parentTenderId: tender.id,

@@ -31,7 +31,11 @@ import {
   USER_ROLES,
   USER_ROLE_LABELS,
 } from "@/constants/tenderConstants";
-import { subscribeToTenders, filterTendersForUser } from "@/services/tenderService";
+import {
+  subscribeToTenders,
+  filterTendersForUser,
+  getEffectiveTenderStatus,
+} from "@/services/tenderService";
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { getRecentActivities } from "@/services/activityService";
@@ -197,7 +201,7 @@ export default function DashboardPage() {
 
   const stats = useMemo(() => {
     const countByStatus = (status) =>
-      filteredTenders.filter((t) => t.status === status).length;
+      filteredTenders.filter((t) => getEffectiveTenderStatus(t) === status).length;
 
     const billsPending = filteredBills.filter(
       (b) => b.status !== BILL_STATUS.BILL_RECEIVED
