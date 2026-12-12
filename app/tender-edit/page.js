@@ -12,7 +12,11 @@ import { AdminTenderEditModal } from "@/components/forms/AdminTenderEditModal";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import {
+  Pagination,
+  PageSizeSelect,
+  resolvePageSize,
+} from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMasters } from "@/hooks/useMasters";
 import { TENDER_STATUS_LABELS, USER_ROLES } from "@/constants/tenderConstants";
@@ -38,7 +42,7 @@ export default function AdminTenderEditPage() {
   const [partnerFilter, setPartnerFilter] = useState("");
   const [page, setPage] = useState(1);
   const [editingTender, setEditingTender] = useState(null);
-  const pageSize = 15;
+  const [pageSize, setPageSize] = useState(15);
 
   useEffect(() => {
     if (!userProfile || !isAdmin) return;
@@ -70,7 +74,11 @@ export default function AdminTenderEditPage() {
     });
   }, [tenders, hubContext, stageFilter, firmFilter, partnerFilter, search]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   return (
     <DashboardShell allowedRoles={[USER_ROLES.ADMIN]}>
@@ -82,8 +90,19 @@ export default function AdminTenderEditPage() {
               Admin-Only Tender Editor — Yahan se aap kisi bhi stage ke tender me Add Form aur Tender Run Form ke sabhi fields edit kar sakte hain.
             </span>
           </div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white border border-emerald-300 text-[#065f46]">
-            Total: {filtered.length} Tender(s)
+          <span className="inline-flex items-center gap-2">
+            <PageSizeSelect
+              value={pageSize}
+              onChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              label="Show:"
+              suffix=""
+            />
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white border border-emerald-300 text-[#065f46]">
+              Total: {filtered.length} Tender(s)
+            </span>
           </span>
         </div>
 
@@ -225,7 +244,7 @@ export default function AdminTenderEditPage() {
                       }
                     >
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${t.id}`} className="hover:underline">
@@ -310,6 +329,10 @@ export default function AdminTenderEditPage() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

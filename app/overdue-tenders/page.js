@@ -19,7 +19,11 @@ import {
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import {
+  Pagination,
+  PageSizeSelect,
+  resolvePageSize,
+} from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   TENDER_STATUS,
@@ -42,7 +46,7 @@ export default function OverdueTendersPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [reportItem, setReportItem] = useState(null);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -137,13 +141,17 @@ export default function OverdueTendersPage() {
     });
   }, [overdueEntries, search, hubContext]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   return (
     <DashboardShell>
       <div className="space-y-5">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <div className="relative max-w-md">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative max-w-md flex-1">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -156,6 +164,15 @@ export default function OverdueTendersPage() {
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>
+          <PageSizeSelect
+            value={pageSize}
+            onChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            label="Show Tenders:"
+            suffix=""
+          />
         </div>
 
         {loading ? (
@@ -208,7 +225,7 @@ export default function OverdueTendersPage() {
                   {paginated.map((item, idx) => (
                     <tr key={item.rowKey}>
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${item.tenderId}`} className="hover:underline">
@@ -281,6 +298,10 @@ export default function OverdueTendersPage() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

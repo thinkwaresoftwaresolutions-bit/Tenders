@@ -29,7 +29,7 @@ import {
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import { Pagination, resolvePageSize } from "@/components/common/Pagination";
 import { BillReceiveTable } from "@/components/bills/BillReceiveTable";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -79,7 +79,7 @@ function BillsContent() {
   const [monthFilter, setMonthFilter] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   const [viewBill, setViewBill] = useState(null);
   const [reportBill, setReportBill] = useState(null);
@@ -218,7 +218,11 @@ function BillsContent() {
       .sort((a, b) => (b.billingMonth || "").localeCompare(a.billingMonth || ""));
   }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   const selectedBills = useMemo(
     () => filtered.filter((b) => selectedIds.includes(b.id)),
@@ -719,6 +723,10 @@ function BillsContent() {
             page={page}
             pageSize={pageSize}
             onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
             billReportMap={billReportMap}
             userProfile={userProfile}
             onOpenReport={(b, sheetId) => setReportBill({ bill: b, sheetId })}
@@ -862,7 +870,7 @@ function BillsContent() {
                         />
                       </td>
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${b.tenderId}`} className="hover:underline">
@@ -977,6 +985,10 @@ function BillsContent() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

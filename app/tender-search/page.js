@@ -22,7 +22,11 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import {
+  Pagination,
+  PageSizeSelect,
+  resolvePageSize,
+} from "@/components/common/Pagination";
 import {
   TenderBillReportButton,
   TenderBillReportModal,
@@ -61,7 +65,8 @@ export default function TenderSearchPage() {
 
   const [page, setPage] = useState(1);
   const [allPage, setAllPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
+  const [allPageSize, setAllPageSize] = useState(10);
 
   // Selection & Modals
   const [selectedIds, setSelectedIds] = useState([]);
@@ -133,10 +138,15 @@ export default function TenderSearchPage() {
     [allTenders, filterPredicate, stageFilter]
   );
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const effectiveAllPageSize = resolvePageSize(allPageSize, allFiltered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
   const allPaginated = allFiltered.slice(
-    (allPage - 1) * pageSize,
-    allPage * pageSize
+    (allPage - 1) * effectiveAllPageSize,
+    allPage * effectiveAllPageSize
   );
 
   const allVisibleSelected =
@@ -438,7 +448,7 @@ export default function TenderSearchPage() {
                         />
                       </td>
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${t.id}`} className="hover:underline">
@@ -530,6 +540,10 @@ export default function TenderSearchPage() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}
@@ -663,7 +677,8 @@ export default function TenderSearchPage() {
                     {allPaginated.map((t, idx) => (
                       <tr key={t.id}>
                         <td className="text-slate-500 font-semibold text-center">
-                          {allFiltered.length - ((allPage - 1) * pageSize + idx)}
+                          {allFiltered.length -
+                            ((allPage - 1) * effectiveAllPageSize + idx)}
                         </td>
                         <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                           <Link href={`/tenders?id=${t.id}`} className="hover:underline">
@@ -758,8 +773,12 @@ export default function TenderSearchPage() {
               <Pagination
                 currentPage={allPage}
                 totalItems={allFiltered.length}
-                pageSize={pageSize}
+                pageSize={allPageSize}
                 onPageChange={setAllPage}
+                onPageSizeChange={(nextSize) => {
+                  setAllPageSize(nextSize);
+                  setAllPage(1);
+                }}
               />
             </div>
           )}

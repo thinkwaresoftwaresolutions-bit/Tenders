@@ -25,7 +25,7 @@ import {
 import { Modal } from "@/components/common/Modal";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import { Pagination, resolvePageSize } from "@/components/common/Pagination";
 import {
   TenderBillReportButton,
   TenderBillReportModal,
@@ -113,7 +113,7 @@ export default function TenderFillPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [reportTender, setReportTender] = useState(null);
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   // Fill Details Modal
   const [activeTender, setActiveTender] = useState(null);
@@ -161,7 +161,11 @@ export default function TenderFillPage() {
     });
   }, [tenders, search, hubContext]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   const openFillModal = (t) => {
     setActiveTender(t);
@@ -520,7 +524,7 @@ export default function TenderFillPage() {
                         />
                       </td>
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${t.id}`} className="hover:underline">
@@ -596,6 +600,10 @@ export default function TenderFillPage() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

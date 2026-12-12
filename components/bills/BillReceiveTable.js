@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Check, Eye } from "lucide-react";
-import { Pagination } from "@/components/common/Pagination";
+import { Pagination, resolvePageSize } from "@/components/common/Pagination";
 import { TenderBillReportButton } from "@/components/common/TenderBillReportModal";
 import { TenderLedgerButton } from "@/components/common/TenderLedgerModal";
 import {
@@ -103,6 +103,7 @@ export function BillReceiveTable({
   page,
   pageSize,
   onPageChange,
+  onPageSizeChange = null,
   billReportMap,
   userProfile,
   onOpenReport,
@@ -185,6 +186,8 @@ export function BillReceiveTable({
 
   const cellBorder = "border-r border-b border-slate-500";
   const bodyCellBorder = "border-r border-b border-slate-300";
+
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
 
   return (
     <div className="ledger-table-wrap">
@@ -339,7 +342,9 @@ export function BillReceiveTable({
               const inputCls =
                 "px-2 py-1 text-xs border border-slate-300 rounded bg-white text-slate-900 font-semibold focus:outline-none focus:border-[#0b6e4f]";
 
-              return (
+              const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+
+  return (
                 <tr
                   key={b.id}
                   className={idx % 2 === 0 ? "bg-white" : "bg-[#fefce8]"}
@@ -347,7 +352,7 @@ export function BillReceiveTable({
                   <td
                     className={`py-2 px-2 text-center font-semibold text-slate-500 ${bodyCellBorder}`}
                   >
-                    {filtered.length - ((page - 1) * pageSize + idx)}
+                    {filtered.length - ((page - 1) * effectivePageSize + idx)}
                   </td>
                   <td className={`py-2 px-2.5 whitespace-nowrap ${bodyCellBorder}`}>
                     <Link
@@ -603,6 +608,7 @@ export function BillReceiveTable({
         totalItems={filtered.length}
         pageSize={pageSize}
         onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
       />
     </div>
   );

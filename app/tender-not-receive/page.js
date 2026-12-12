@@ -11,7 +11,7 @@ import {
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import { Pagination, resolvePageSize } from "@/components/common/Pagination";
 import {
   TenderBillReportButton,
   TenderBillReportModal,
@@ -40,7 +40,7 @@ export default function TenderNotReceivePage() {
   const [reportTender, setReportTender] = useState(null);
   const [page, setPage] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -77,7 +77,11 @@ export default function TenderNotReceivePage() {
     });
   }, [tenders, search, hubContext]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   const selectedTenders = useMemo(
     () => tenders.filter((t) => selectedIds.includes(t.id)),
@@ -233,7 +237,7 @@ export default function TenderNotReceivePage() {
                           />
                         </td>
                         <td className="text-slate-500 font-semibold text-center">
-                          {filtered.length - ((page - 1) * pageSize + idx)}
+                          {filtered.length - ((page - 1) * effectivePageSize + idx)}
                         </td>
                         <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                           <Link href={`/tenders?id=${t.id}`} className="hover:underline">
@@ -304,6 +308,10 @@ export default function TenderNotReceivePage() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

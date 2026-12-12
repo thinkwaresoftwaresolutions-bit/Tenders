@@ -22,7 +22,7 @@ import { Modal } from "@/components/common/Modal";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
-import { Pagination } from "@/components/common/Pagination";
+import { Pagination, resolvePageSize } from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { EMD_STATUS, TENDER_STATUS, USER_ROLES } from "@/constants/tenderConstants";
@@ -50,7 +50,7 @@ function EmdContent() {
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   const [addEmdModal, setAddEmdModal] = useState(false);
   const [selectedTenderId, setSelectedTenderId] = useState("");
@@ -134,7 +134,11 @@ function EmdContent() {
     });
   }, [emdRecords, activeTab, search, hubContext]);
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, filtered.length);
+  const paginated = filtered.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   const selectedRecords = useMemo(
     () => filtered.filter((e) => selectedIds.includes(e.id)),
@@ -398,7 +402,7 @@ function EmdContent() {
                         </td>
                       )}
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * pageSize + idx)}
+                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
                         <Link href={`/tenders?id=${e.tenderId}`} className="hover:underline">
@@ -490,6 +494,10 @@ function EmdContent() {
               totalItems={filtered.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}
