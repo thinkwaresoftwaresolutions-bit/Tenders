@@ -26,15 +26,10 @@ import {
   USER_ROLES,
 } from "@/constants/tenderConstants";
 import { subscribeToTenders, filterTendersForUser } from "@/services/tenderService";
-import {
-  subscribeToBillingRecords,
-  isBillRecordOverdue,
-} from "@/services/billingService";
+import { subscribeToBillingRecords } from "@/services/billingService";
 import {
   formatCurrency,
   formatDate,
-  getDaysRemaining,
-  getTodayISO,
 } from "@/utils/formatters";
 
 export default function OverdueTendersPage() {
@@ -95,53 +90,9 @@ export default function OverdueTendersPage() {
   }, [userProfile]);
 
   const overdueEntries = useMemo(() => {
-    const today = getTodayISO();
-    const tenderById = new Map();
-    tenders.forEach((t) => tenderById.set(t.id, t));
-
-    const billedTenderIds = new Set();
     const entries = [];
-
-    bills.forEach((b) => {
-      billedTenderIds.add(b.tenderId);
-      const t = tenderById.get(b.tenderId);
-      const endDate = t?.tenderEndDate || b.tenderEndDate || "";
-      const startDate = t?.tenderStartDate || b.tenderStartDate || "";
-      const isOverdueBill = isBillRecordOverdue(b, endDate, today);
-
-      if (isOverdueBill) {
-        const daysDiff = getDaysRemaining(endDate);
-        entries.push({
-          rowKey: `bill_${b.id}`,
-          sourceType: "BILL",
-          bill: b,
-          tender: t || null,
-          tenderId: b.tenderId,
-          uniqueId: b.tenderUniqueId,
-          tenderNumber: b.tenderNumber,
-          firmName: b.firmName,
-          partnerName: b.partnerName || t?.partnerName || "",
-          departmentName: b.departmentName,
-          location: t?.location || "",
-          amount: Number(b.billAmount || b.tenderValue || 0),
-          startDate,
-          endDate,
-          overdueDays: daysDiff !== null && daysDiff < 0 ? Math.abs(daysDiff) : 0,
-          status: b.status,
-          statusType: "bill",
-        });
-      }
-    });
-
     tenders.forEach((t) => {
-      const isFinalEnded = t.status === TENDER_STATUS.TENDER_FINAL_END;
-      const isOverdueUnbilled =
-        t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
-        !billedTenderIds.has(t.id) &&
-        t.tenderEndDate &&
-        t.tenderEndDate < today;
-      if (isFinalEnded || isOverdueUnbilled) {
-        const daysDiff = getDaysRemaining(t.tenderEndDate);
+      if (t.status === TENDER_STATUS.TENDER_FINAL_END) {
         entries.push({
           rowKey: `tender_${t.id}`,
           sourceType: "TENDER",
@@ -157,15 +108,19 @@ export default function OverdueTendersPage() {
           amount: Number(t.tenderValue || 0),
           startDate: t.tenderStartDate || "",
           endDate: t.tenderEndDate || "",
-          overdueDays: daysDiff !== null && daysDiff < 0 ? Math.abs(daysDiff) : 0,
+          finalEndDate: t.tenderFinalEndDate || "",
           status: t.status,
           statusType: "tender",
         });
       }
     });
 
-    return entries.sort((a, b) => (b.overdueDays || 0) - (a.overdueDays || 0));
-  }, [bills, tenders]);
+    return entries.sort((a, b) =>
+      String(b.finalEndDate || b.endDate || "").localeCompare(
+        String(a.finalEndDate || a.endDate || "")
+      )
+    );
+  }, [tenders]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -204,12 +159,12 @@ export default function OverdueTendersPage() {
         </div>
 
         {loading ? (
-          <LoadingSpinner label="Checking overdue tenders & bills..." />
+          <LoadingSpinner label="Loading 100% End tenders..." />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Clock}
             title="No 100% End Tenders"
-            description="Tenders or bills whose Tender End Date has passed will automatically appear here."
+            description="Tenders sent from Tender End via the 100% END button will appear here."
           />
         ) : (
           <div className="ledger-table-wrap">
@@ -234,7 +189,7 @@ export default function OverdueTendersPage() {
                     <th>Firm &amp; Partner</th>
                     <th>Department &amp; Location</th>
                     <th className="text-right">Amount</th>
-                    <th>Start &amp; End Date (Overdue)</th>
+                    <th>Start, End &amp; 100% End Date</th>
                     <th>Stage / Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -289,10 +244,10 @@ export default function OverdueTendersPage() {
                         <div className="text-[11px] font-semibold text-rose-700 mt-0.5">
                           END: {formatDate(item.endDate)}
                         </div>
-                        {item.overdueDays > 0 && (
-                          <span className="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                            {item.overdueDays} day(s) overdue
-                          </span>
+                        {item.finalEndDate && (
+                          <div className="text-[10px] font-semibold text-rose-900 mt-0.5">
+                            100% END: {formatDate(item.finalEndDate)}
+                          </div>
                         )}
                       </td>
                       <td>

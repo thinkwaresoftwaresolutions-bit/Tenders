@@ -54,6 +54,7 @@ import {
   formatCurrency,
   formatDate,
   formatMonthLabel,
+  getMonthlyTenderValue,
   getTimeRemainingParts,
   getTodayISO,
 } from "@/utils/formatters";
@@ -72,6 +73,16 @@ const BILL_MONTHS = [
   { value: 11, label: "November" },
   { value: 12, label: "December" },
 ];
+
+function getTenderBillCountValue(tender) {
+  if (
+    Boolean(tender?.parentTenderId) ||
+    Number(tender?.billSplitIndex || 0) > 1
+  ) {
+    return 0;
+  }
+  return Math.max(1, Number(tender?.billSplitTotal || 1));
+}
 
 function TenderReceiveContent() {
   const searchParams = useSearchParams();
@@ -443,25 +454,55 @@ function TenderReceiveContent() {
     <DashboardShell>
       <div className="space-y-5">
         <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { key: "run", label: "Tender Run", count: tabCounts.run },
-              { key: "hold", label: "Tender Hold", count: tabCounts.hold },
-              { key: "end", label: "Tender End", count: tabCounts.end },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  activeTab === item.key
-                    ? "bg-[#063b2b] text-white border-[#063b2b]"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { key: "run", label: "Tender Run", count: tabCounts.run },
+                { key: "hold", label: "Tender Hold", count: tabCounts.hold },
+                { key: "end", label: "Tender End", count: tabCounts.end },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setTab(item.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                    activeTab === item.key
+                      ? "bg-[#063b2b] text-white border-[#063b2b]"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {item.label} ({item.count})
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-[#063b2b] border border-emerald-200">
+                <span>
+                  {activeTab === "hold"
+                    ? "Hold"
+                    : activeTab === "end"
+                    ? "End"
+                    : "Run"}{" "}
+                  Bills:
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[#063b2b] text-white">
+                  {filtered.reduce((s, x) => s + getTenderBillCountValue(x), 0)}
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-950 border border-amber-300">
+                <span>Total Number of Bill (Run + Hold + End):</span>
+                <span className="px-2 py-0.5 rounded-md bg-amber-700 text-white">
+                  {scopedByContext
+                    .filter(
+                      (t) =>
+                        isRunTender(t) ||
+                        isHoldTender(t) ||
+                        t.status === TENDER_STATUS.TENDER_END
+                    )
+                    .reduce((s, x) => s + getTenderBillCountValue(x), 0)}
+                </span>
+              </div>
+            </div>
           </div>
           <div className="relative max-w-md">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -534,6 +575,8 @@ function TenderReceiveContent() {
                     <th>10</th>
                     <th>11</th>
                     <th>12</th>
+                    <th>13</th>
+                    <th>14</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th></th>
@@ -543,7 +586,9 @@ function TenderReceiveContent() {
                     <th>Bills Created</th>
                     <th>Firm &amp; Partner</th>
                     <th>Location, Dept &amp; Work Type</th>
-                    <th className="text-right">Tender Value</th>
+                    <th className="text-center">Number of Bill</th>
+                    <th className="text-right">All Month Tender Value</th>
+                    <th className="text-right">1 Month Tender Value</th>
                     <th className="text-right">EMD</th>
                     <th className="text-right">Security Deposit</th>
                     <th className="text-right">Total</th>
@@ -564,8 +609,23 @@ function TenderReceiveContent() {
                         ? "Tender End"
                         : "Tender Run"}
                     </td>
+                    <td className="text-center font-bold text-[#063b2b] whitespace-nowrap">
+                      {filtered.reduce((s, x) => s + getTenderBillCountValue(x), 0)}
+                    </td>
                     <td className="text-right whitespace-nowrap">
                       {formatCurrency(filtered.reduce((s, x) => s + Number(x.tenderValue || 0), 0))}
+                    </td>
+                    <td className="text-right font-bold text-[#065f46] whitespace-nowrap">
+                      {formatCurrency(
+                        filtered.reduce((s, x) => {
+                          const { amount } = getMonthlyTenderValue(
+                            x.tenderValue,
+                            x.tenderStartDate,
+                            x.tenderEndDate
+                          );
+                          return s + Number(amount || 0);
+                        }, 0)
+                      )}
                     </td>
                     <td className="text-right whitespace-nowrap">
                       {formatCurrency(filtered.reduce((s, x) => s + Number(x.emdAmount || 0), 0))}
@@ -592,7 +652,14 @@ function TenderReceiveContent() {
                     <td colSpan={3} className="text-center">-</td>
                   </tr>
                   {paginated.map((t, idx) => (
-                      <tr key={t.id}>
+                      <tr
+                        key={t.id}
+                        className={
+                          getTenderBillCountValue(t) === 0
+                            ? "ledger-row-split-yellow"
+                            : undefined
+                        }
+                      >
                         <td>
                           <input
                             type="checkbox"
@@ -681,8 +748,50 @@ function TenderReceiveContent() {
                             Loc: {t.location || "-"}
                           </div>
                         </td>
+                        <td className="text-center font-bold whitespace-nowrap">
+                          {(() => {
+                            const billCnt = getTenderBillCountValue(t);
+                            return (
+                              <span
+                                className={`inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full text-xs font-bold border ${
+                                  billCnt > 0
+                                    ? "bg-emerald-50 text-[#065f46] border-emerald-200"
+                                    : "bg-slate-100 text-slate-500 border-slate-200"
+                                }`}
+                              >
+                                {billCnt}
+                              </span>
+                            );
+                          })()}
+                        </td>
                         <td className="text-right font-semibold whitespace-nowrap">
                           {formatCurrency(t.tenderValue)}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          {(() => {
+                            const { amount, days } = getMonthlyTenderValue(
+                              t.tenderValue,
+                              t.tenderStartDate,
+                              t.tenderEndDate
+                            );
+                            if (amount === null) {
+                              return (
+                                <span className="text-xs text-slate-400">-</span>
+                              );
+                            }
+                            return (
+                              <div>
+                                <div className="font-semibold text-[#065f46]">
+                                  {formatCurrency(amount)}
+                                </div>
+                                {days !== null && Number(t.tenderValue || 0) > 0 && (
+                                  <div className="text-[10px] text-slate-500">
+                                    {days}d (30d val)
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="text-right whitespace-nowrap">
                           {formatCurrency(t.emdAmount)}

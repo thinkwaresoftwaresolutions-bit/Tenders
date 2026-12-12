@@ -86,6 +86,43 @@ export function getDaysBetween(startDateStr, endDateStr) {
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
+export function getContractMonths(startDateStr, endDateStr) {
+  const start = parseISODateLocal(startDateStr);
+  const end = parseISODateLocal(endDateStr);
+  if (!start || !end || end < start) return null;
+
+  // Inclusive contracts (e.g. 01-Jul to 30-Jun = 12 months): shift end by +1 day
+  const endExcl = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1);
+  const wholeMonths =
+    (endExcl.getFullYear() - start.getFullYear()) * 12 +
+    (endExcl.getMonth() - start.getMonth());
+  const anchor = new Date(
+    start.getFullYear(),
+    start.getMonth() + wholeMonths,
+    start.getDate()
+  );
+  const diffDays = Math.round((endExcl.getTime() - anchor.getTime()) / 86400000);
+
+  if (wholeMonths >= 1 && Math.abs(diffDays) <= 1) {
+    return wholeMonths;
+  }
+  const totalDays = Math.round((endExcl.getTime() - start.getTime()) / 86400000);
+  if (totalDays <= 0) return null;
+  const approx = wholeMonths + diffDays / 30;
+  return approx > 0 ? Number(approx.toFixed(2)) : Number((totalDays / 30).toFixed(2));
+}
+
+export function getMonthlyTenderValue(tenderValue, startDateStr, endDateStr) {
+  const val = Number(tenderValue || 0);
+  if (!Number.isFinite(val) || val <= 0) return { amount: 0, days: null };
+  const totalDays = getDaysBetween(startDateStr, endDateStr);
+  if (totalDays === null || totalDays <= 0) return { amount: null, days: null };
+  return {
+    amount: Number(((val / totalDays) * 30).toFixed(2)),
+    days: totalDays,
+  };
+}
+
 export function getTimeRemainingParts(targetDateStr, nowMs = Date.now()) {
   const target = parseISODateLocal(targetDateStr);
   if (!target) return null;

@@ -45,7 +45,6 @@ import {
   recordBillPayment,
   updateBillAmount,
   updateBillReceivedAmount,
-  isBillRecordOverdue,
 } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
 import {
@@ -138,16 +137,6 @@ function BillsContent() {
     };
   }, [userProfile]);
 
-  const isBillOverdue = useMemo(() => {
-    const today = getTodayISO();
-    return (b) =>
-      isBillRecordOverdue(
-        b,
-        tenderMap[b.tenderId]?.tenderEndDate || b.tenderEndDate || "",
-        today
-      );
-  }, [tenderMap]);
-
   const scopedRecords = useMemo(
     () => records.filter((r) => matchesHubContext(r, hubContext)),
     [records, hubContext]
@@ -166,17 +155,17 @@ function BillsContent() {
 
   const tabRecords = useMemo(() => {
     return scopedRecords.filter((r) => {
-      if (activeTab === "all") return !isBillOverdue(r);
-      if (activeTab === "current-bill") return r.status === BILL_STATUS.BILL_CURRENT && !isBillOverdue(r);
-      if (activeTab === "not-ready") return r.status === BILL_STATUS.BILL_NOT_READY && !isBillOverdue(r);
-      if (activeTab === "process") return r.status === BILL_STATUS.BILL_PROCESS && !isBillOverdue(r);
-      if (activeTab === "hold") return r.status === BILL_STATUS.BILL_HOLD && !isBillOverdue(r);
-      if (activeTab === "supervisor") return r.status === BILL_STATUS.BILL_SUPERVISOR && !isBillOverdue(r);
-      if (activeTab === "sent") return r.status === BILL_STATUS.BILL_SENT && !isBillOverdue(r);
+      if (activeTab === "all") return true;
+      if (activeTab === "current-bill") return r.status === BILL_STATUS.BILL_CURRENT;
+      if (activeTab === "not-ready") return r.status === BILL_STATUS.BILL_NOT_READY;
+      if (activeTab === "process") return r.status === BILL_STATUS.BILL_PROCESS;
+      if (activeTab === "hold") return r.status === BILL_STATUS.BILL_HOLD;
+      if (activeTab === "supervisor") return r.status === BILL_STATUS.BILL_SUPERVISOR;
+      if (activeTab === "sent") return r.status === BILL_STATUS.BILL_SENT;
       if (activeTab === "received") return r.status === BILL_STATUS.BILL_RECEIVED;
       return false;
     });
-  }, [scopedRecords, activeTab, isBillOverdue]);
+  }, [scopedRecords, activeTab]);
 
   const effectiveReport26Month = useMemo(() => {
     if (monthParam === "ALL") return "";
@@ -551,37 +540,37 @@ function BillsContent() {
     {
       key: "all",
       label: "26 Report All Month",
-      count: scopedRecords.filter((r) => !isBillOverdue(r)).length,
+      count: scopedRecords.length,
     },
     {
       key: "current-bill",
       label: "Make Current Bill",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_CURRENT).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_CURRENT).length,
     },
     {
       key: "not-ready",
       label: "Bill Not Ready",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_NOT_READY).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_NOT_READY).length,
     },
     {
       key: "process",
       label: "Bill Process",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_PROCESS).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_PROCESS).length,
     },
     {
       key: "hold",
       label: "Bill Office Hold",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_HOLD).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_HOLD).length,
     },
     {
       key: "supervisor",
       label: "Send to Supervisor",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_SUPERVISOR).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SUPERVISOR).length,
     },
     {
       key: "sent",
       label: "Bill Department",
-      count: scopedRecords.filter((r) => !isBillOverdue(r) && r.status === BILL_STATUS.BILL_SENT).length,
+      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT).length,
     },
     {
       key: "received",

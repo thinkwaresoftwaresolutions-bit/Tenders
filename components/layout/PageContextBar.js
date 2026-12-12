@@ -16,7 +16,7 @@ import {
   filterTendersForUser,
   isTenderHoldTimeReached,
 } from "@/services/tenderService";
-import { subscribeToBillingRecords, isBillRecordOverdue } from "@/services/billingService";
+import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { recordMatchesPartner } from "@/services/partnerService";
 import { formatMonthLabel, getCurrentMonthKey, getTodayISO } from "@/utils/formatters";
@@ -229,28 +229,9 @@ export function PageContextBar() {
     const scopedBills = bills.filter((b) => matchesHubContext(b, hubContext));
     const scopedEmds = emds.filter((e) => matchesHubContext(e, hubContext));
 
-    const tenderById = new Map();
-    scopedTenders.forEach((t) => tenderById.set(t.id, t));
-    const billedTenderIds = new Set(scopedBills.map((b) => b.tenderId));
-
-    const isBillOverdue = (b) =>
-      isBillRecordOverdue(
-        b,
-        tenderById.get(b.tenderId)?.tenderEndDate || b.tenderEndDate || "",
-        today
-      );
-
-    const overdueUnbilledTendersCount = scopedTenders.filter(
-      (t) =>
-        t.status === TENDER_STATUS.TENDER_FINAL_END ||
-        (t.status === TENDER_STATUS.TENDER_RECEIVE_RUN &&
-          !billedTenderIds.has(t.id) &&
-          t.tenderEndDate &&
-          t.tenderEndDate < today)
+    const overdueCount = scopedTenders.filter(
+      (t) => t.status === TENDER_STATUS.TENDER_FINAL_END
     ).length;
-
-    const overdueCount =
-      scopedBills.filter(isBillOverdue).length + overdueUnbilledTendersCount;
 
     const countStatus = (st) => {
       if (st === TENDER_STATUS.TENDER_RECEIVE_RUN) {
@@ -312,37 +293,37 @@ export function PageContextBar() {
       },
       {
         section: "report-26",
-        label: `26 REPORT ALL MONTH (${scopedBills.filter((b) => !isBillOverdue(b)).length})`,
+        label: `26 REPORT ALL MONTH (${scopedBills.length})`,
         href: "/bills",
       },
       {
         section: "bill-not-ready",
-        label: `MAKE CURRENT BILL (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_CURRENT).length})`,
+        label: `MAKE CURRENT BILL (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_CURRENT).length})`,
         href: "/bills?tab=current-bill",
       },
       {
         section: "bill-not-ready",
-        label: `BILL NOT READY (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_NOT_READY).length})`,
+        label: `BILL NOT READY (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_NOT_READY).length})`,
         href: "/bills?tab=not-ready",
       },
       {
         section: "bill-not-ready",
-        label: `BILL PROCESS (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_PROCESS).length})`,
+        label: `BILL PROCESS (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_PROCESS).length})`,
         href: "/bills?tab=process",
       },
       {
         section: "bill-not-ready",
-        label: `BILL OFFICE HOLD (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_HOLD).length})`,
+        label: `BILL OFFICE HOLD (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_HOLD).length})`,
         href: "/bills?tab=hold",
       },
       {
         section: "bill-not-ready",
-        label: `SEND TO SUPERVISOR (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_SUPERVISOR).length})`,
+        label: `SEND TO SUPERVISOR (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_SUPERVISOR).length})`,
         href: "/bills?tab=supervisor",
       },
       {
         section: "bill-not-ready",
-        label: `BILL DEPARTMENT (${scopedBills.filter((b) => !isBillOverdue(b) && b.status === BILL_STATUS.BILL_SENT).length})`,
+        label: `BILL DEPARTMENT (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_SENT).length})`,
         href: "/bills?tab=sent",
       },
       {
@@ -390,21 +371,7 @@ export function PageContextBar() {
   const activeSection = getActiveSection(pathname, tab);
 
   const report26MonthParticulars = useMemo(() => {
-    const today = getTodayISO();
-    const scopedBills = bills.filter((b) => matchesHubContext(b, hubContext));
-    const tenderById = new Map();
-    tenders
-      .filter((t) => matchesHubContext(t, hubContext))
-      .forEach((t) => tenderById.set(t.id, t));
-
-    const pendingBills = scopedBills.filter(
-      (b) =>
-        !isBillRecordOverdue(
-          b,
-          tenderById.get(b.tenderId)?.tenderEndDate || b.tenderEndDate || "",
-          today
-        )
-    );
+    const pendingBills = bills.filter((b) => matchesHubContext(b, hubContext));
 
     const monthSet = new Set();
     pendingBills.forEach((b) => {
@@ -428,7 +395,7 @@ export function PageContextBar() {
       href: "/bills?month=ALL",
     });
     return list;
-  }, [bills, tenders, hubContext]);
+  }, [bills, hubContext]);
 
   const sectionParticulars = useMemo(() => {
     if (activeSection === "detail") {

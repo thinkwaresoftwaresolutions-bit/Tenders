@@ -215,7 +215,15 @@ export default function AdminTenderEditPage() {
                     </td>
                   </tr>
                   {paginated.map((t, idx) => (
-                    <tr key={t.id}>
+                    <tr
+                      key={t.id}
+                      className={
+                        Boolean(t?.parentTenderId) ||
+                        Number(t?.billSplitIndex || 0) > 1
+                          ? "ledger-row-split-yellow"
+                          : undefined
+                      }
+                    >
                       <td className="text-slate-500 font-semibold text-center">
                         {filtered.length - ((page - 1) * pageSize + idx)}
                       </td>
