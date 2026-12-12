@@ -276,6 +276,163 @@ export async function updateTender(tender, data, file, user) {
   });
 }
 
+export async function adminUpdateTenderFull(
+  tender,
+  data,
+  { tenderDocFile = null, runDocFile = null } = {},
+  user
+) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+  if (!user || user.role !== USER_ROLES.ADMIN) {
+    throw new Error("Only Admin can edit tender details.");
+  }
+
+  const nextUniqueId = String(data.uniqueId ?? tender.uniqueId ?? "").trim();
+  if (!nextUniqueId) throw new Error("Unique ID is required.");
+  if (nextUniqueId !== tender.uniqueId) {
+    if (!isFirebaseConfigured || !db) {
+      const dup = readCollection(COLLECTION).find(
+        (t) => t.id !== tender.id && t.uniqueId === nextUniqueId
+      );
+      if (dup) throw new Error(`Tender ID ${nextUniqueId} already exists.`);
+    } else {
+      const dupSnap = await getDocs(
+        query(collection(db, COLLECTION), where("uniqueId", "==", nextUniqueId))
+      );
+      if (dupSnap.docs.some((d) => d.id !== tender.id)) {
+        throw new Error(`Tender ID ${nextUniqueId} already exists.`);
+      }
+    }
+  }
+
+  let docMeta = {
+    documentUrl: tender.documentUrl || "",
+    documentPath: tender.documentPath || "",
+    documentName: tender.documentName || "",
+  };
+  if (tenderDocFile) {
+    if (tender.documentPath) {
+      await deleteFileFromStorage(tender.documentPath).catch(() => {});
+    }
+    const uploaded = await uploadFileToStorage(
+      tenderDocFile,
+      `tenders/${nextUniqueId}/tender_doc`
+    );
+    docMeta = {
+      documentUrl: uploaded.url,
+      documentPath: uploaded.path,
+      documentName: uploaded.name,
+    };
+  }
+
+  let runDocMeta = {
+    runDocumentUrl: tender.runDocumentUrl || "",
+    runDocumentPath: tender.runDocumentPath || "",
+    runDocumentName: tender.runDocumentName || "",
+  };
+  if (runDocFile) {
+    if (tender.runDocumentPath) {
+      await deleteFileFromStorage(tender.runDocumentPath).catch(() => {});
+    }
+    const uploaded = await uploadFileToStorage(
+      runDocFile,
+      `tenders/${nextUniqueId}/run_doc`
+    );
+    runDocMeta = {
+      runDocumentUrl: uploaded.url,
+      runDocumentPath: uploaded.path,
+      runDocumentName: uploaded.name,
+    };
+  }
+
+  const effectiveStartDate = String(data.tenderStartDate ?? tender.tenderStartDate ?? "").trim();
+  const effectiveEndDate = String(data.tenderEndDate ?? tender.tenderEndDate ?? "").trim();
+  const parsedHoldDays =
+    data.holdDays !== null &&
+    data.holdDays !== undefined &&
+    data.holdDays !== "" &&
+    Number(data.holdDays) > 0
+      ? Math.floor(Number(data.holdDays))
+      : null;
+  const computedHoldEndDate =
+    parsedHoldDays && effectiveEndDate
+      ? addDaysISO(effectiveEndDate, -parsedHoldDays)
+      : "";
+
+  const tenderVal = Number(data.tenderValue ?? tender.tenderValue ?? 0);
+  const emdVal = Number(data.emdAmount ?? tender.emdAmount ?? 0);
+  const sdVal = Number(data.securityDepositAmount ?? tender.securityDepositAmount ?? 0);
+  const firmPct = Number(data.tntFirmPercent ?? tender.tntFirmPercent ?? 70);
+  const xyzPct = Number(data.tntXyzPercent ?? tender.tntXyzPercent ?? 30);
+  const firmName = String(data.firmName ?? tender.firmName ?? "").trim();
+  const nextStatus = data.status || tender.status;
+
+  const updates = {
+    uniqueId: nextUniqueId,
+    tenderNumber: String(data.tenderNumber ?? tender.tenderNumber ?? "").trim(),
+    firmId: data.firmId ?? tender.firmId ?? "",
+    firmName,
+    ...buildRecordPartnerFields(data),
+    location: String(data.location ?? tender.location ?? "").trim(),
+    departmentId: data.departmentId ?? tender.departmentId ?? "",
+    departmentName: data.departmentName ?? tender.departmentName ?? "",
+    workTypeId: data.workTypeId ?? tender.workTypeId ?? "",
+    workTypeName: data.workTypeName ?? tender.workTypeName ?? "",
+    tenderValue: tenderVal,
+    emdAmount: emdVal,
+    securityDepositAmount: sdVal,
+    securityDepositMode: sdVal > 0 ? tender.securityDepositMode || "FIXED" : "",
+    tenderStartDate: effectiveStartDate,
+    tenderEndDate: effectiveEndDate,
+    holdDays: parsedHoldDays,
+    holdEndDate: computedHoldEndDate,
+    resultDate: String(data.resultDate ?? tender.resultDate ?? "").trim(),
+    status: nextStatus,
+    tntInformation: firmName,
+    tntXyz: String(data.tntXyz ?? tender.tntXyz ?? "").trim(),
+    tntFirmPercent: firmPct,
+    tntXyzPercent: xyzPct,
+    tntFirmAmount: Number(((tenderVal * firmPct) / 100).toFixed(2)),
+    tntXyzAmount: Number(((tenderVal * xyzPct) / 100).toFixed(2)),
+    deptHeadName: String(data.deptHeadName ?? tender.deptHeadName ?? "").trim(),
+    deptHeadMobile: String(data.deptHeadMobile ?? tender.deptHeadMobile ?? "").trim(),
+    tenderHeadName: String(data.tenderHeadName ?? tender.tenderHeadName ?? "").trim(),
+    tenderHeadMobile: String(data.tenderHeadMobile ?? tender.tenderHeadMobile ?? "").trim(),
+    fieldWorkHeadName: String(data.fieldWorkHeadName ?? tender.fieldWorkHeadName ?? "").trim(),
+    fieldWorkHeadMobile: String(data.fieldWorkHeadMobile ?? tender.fieldWorkHeadMobile ?? "").trim(),
+    companySupervisorName: String(
+      data.companySupervisorName ?? tender.companySupervisorName ?? ""
+    ).trim(),
+    companySupervisorMobile: String(
+      data.companySupervisorMobile ?? tender.companySupervisorMobile ?? ""
+    ).trim(),
+    remarks: String(data.remarks ?? tender.remarks ?? "").trim(),
+    ...docMeta,
+    ...runDocMeta,
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    updateLocalDoc(COLLECTION, tender.id, updates);
+  } else {
+    await updateDoc(doc(db, COLLECTION, tender.id), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: nextUniqueId,
+    tenderNumber: updates.tenderNumber,
+    previousStatus: tender.status,
+    newStatus: nextStatus,
+    actionName: "Admin Edited Tender",
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "Admin",
+    remarks: "Updated tender / run details by Admin",
+  });
+}
+
 export async function deleteTender(tender, user) {
   if (!tender?.id) throw new Error("Invalid tender.");
   const isUserAdmin = user?.role === USER_ROLES.ADMIN;
@@ -769,8 +926,8 @@ export async function markTenderReceiveRun(
       : null;
   const computedHoldEndDate =
     holdEndDate ||
-    (parsedHoldDays && effectiveStartDate
-      ? addDaysISO(effectiveStartDate, parsedHoldDays)
+    (parsedHoldDays && effectiveEndDate
+      ? addDaysISO(effectiveEndDate, -parsedHoldDays)
       : "");
 
   const dateUpdates = {

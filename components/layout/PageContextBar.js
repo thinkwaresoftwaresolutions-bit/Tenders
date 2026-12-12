@@ -117,7 +117,11 @@ function getActiveSection(pathname, tab = "") {
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/dashboard")) return "dashboard";
   if (pathname.startsWith("/masters")) return "masters";
-  if (pathname.startsWith("/users") || pathname.startsWith("/settings")) {
+  if (
+    pathname.startsWith("/tender-edit") ||
+    pathname.startsWith("/users") ||
+    pathname.startsWith("/settings")
+  ) {
     return "admin";
   }
   return "detail";
@@ -154,6 +158,7 @@ function getPageTitle(pathname, tab) {
   if (pathname.startsWith("/masters/partners")) return "2. PARTNER MASTER";
   if (pathname.startsWith("/masters/departments")) return "3. DEPARTMENT MASTER";
   if (pathname.startsWith("/masters/work-types")) return "4. WORK TYPE MASTER";
+  if (pathname.startsWith("/tender-edit")) return "1. EDIT TENDERS (ADMIN)";
   if (pathname.startsWith("/users")) return "1. STAFF MANAGEMENT";
   if (pathname.startsWith("/settings")) return "2. SETTINGS";
   if (pathname.startsWith("/tenders")) return "1. TENDER DETAILS & TIMELINE";
@@ -375,6 +380,7 @@ export function PageContextBar() {
       items.push({ section: "masters", label: "WORK TYPE MASTER", href: "/masters/work-types" });
     }
     if (isAdmin) {
+      items.push({ section: "admin", label: "EDIT TENDERS (ADMIN)", href: "/tender-edit" });
       items.push({ section: "admin", label: "STAFF MANAGEMENT", href: "/users" });
       items.push({ section: "admin", label: "SETTINGS", href: "/settings" });
     }

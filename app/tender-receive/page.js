@@ -13,6 +13,7 @@ import {
   ScrollText,
   Plus,
   FileText,
+  Pencil,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -20,6 +21,8 @@ import {
   matchesHubContext,
 } from "@/components/layout/PageContextBar";
 import { Modal } from "@/components/common/Modal";
+import { AdminTenderEditModal } from "@/components/forms/AdminTenderEditModal";
+import { useMasters } from "@/hooks/useMasters";
 import {
   TenderBillReportButton,
   TenderBillReportModal,
@@ -73,9 +76,12 @@ const BILL_MONTHS = [
 function TenderReceiveContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { userProfile } = useAuth();
+  const { userProfile, isAdmin } = useAuth();
   const toast = useToast();
   const hubContext = useHubContext();
+  const { firms, partners, departments, workTypes } = useMasters({
+    activeOnly: false,
+  });
 
   const rawTab = searchParams?.get("tab") || "run";
   const activeTab =
@@ -100,6 +106,7 @@ function TenderReceiveContent() {
   const [extendModalOpen, setExtendModalOpen] = useState(false);
   const [extendEndDate, setExtendEndDate] = useState("");
   const [extendHoldDays, setExtendHoldDays] = useState("");
+  const [adminEditTender, setAdminEditTender] = useState(null);
   const [nowMs, setNowMs] = useState(null);
   const pageSize = 10;
 
@@ -396,9 +403,11 @@ function TenderReceiveContent() {
           toast.error("New Hold Time (Days) must be a whole number of at least 1 day.");
           return;
         }
-        const computed = addDaysISO(today, parsed);
-        if (newEndDate && computed > newEndDate) {
-          toast.error("New Hold Date cannot be after the Tender End Date.");
+        const computed = newEndDate ? addDaysISO(newEndDate, -parsed) : "";
+        if (!computed || computed <= today) {
+          toast.error(
+            "New Hold Date is already today or past. Increase End Date or enter fewer Hold Days."
+          );
           return;
         }
         parsedHoldDays = parsed;
@@ -810,6 +819,16 @@ function TenderReceiveContent() {
                               }
                             />
                             <TenderLedgerButton onClick={() => setLedgerTender(t)} />
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setAdminEditTender(t)}
+                                className="inline-flex p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
+                                title="Edit Tender (Admin Only)"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                            )}
                             <Link
                               href={`/tenders?id=${t.id}`}
                               className="inline-flex p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
@@ -1278,7 +1297,7 @@ function TenderReceiveContent() {
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              New Hold Time (Days from Today) — Optional
+              New Hold Time (Days before End Date) — Optional
             </label>
             <input
               type="number"
@@ -1286,13 +1305,14 @@ function TenderReceiveContent() {
               step={1}
               value={extendHoldDays}
               onChange={(e) => setExtendHoldDays(e.target.value)}
-              placeholder="Leave blank to run until End Date"
+              placeholder="e.g. 60 (Leave blank to run until End Date)"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
-            {extendHoldDays && Number(extendHoldDays) >= 1 && (
+            {extendEndDate && extendHoldDays && Number(extendHoldDays) >= 1 && (
               <p className="text-[11px] text-amber-800 font-medium mt-1">
                 New Auto Hold Date:{" "}
-                {formatDate(addDaysISO(getTodayISO(), Number(extendHoldDays)))}
+                {formatDate(addDaysISO(extendEndDate, -Number(extendHoldDays)))} (
+                {extendHoldDays}d before End Date)
               </p>
             )}
           </div>
@@ -1326,6 +1346,16 @@ function TenderReceiveContent() {
         tenderId={ledgerTender?.id}
         tenderInfo={ledgerTender}
         bills={bills}
+      />
+
+      <AdminTenderEditModal
+        isOpen={Boolean(adminEditTender)}
+        tender={adminEditTender}
+        firms={firms}
+        partners={partners}
+        departments={departments}
+        workTypes={workTypes}
+        onClose={() => setAdminEditTender(null)}
       />
     </DashboardShell>
   );

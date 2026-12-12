@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   LayoutDashboard,
   BarChart3,
+  Pencil,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { USER_ROLE_LABELS } from "@/constants/tenderConstants";
@@ -23,13 +24,15 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { userProfile, logout, canViewReports } = useAuth();
+  const { userProfile, logout, canViewReports, isAdmin } = useAuth();
 
   const isDashboardActive = pathname.startsWith("/dashboard");
   const isReportsActive = pathname.startsWith("/reports");
+  const isTenderEditActive = pathname.startsWith("/tender-edit");
   const isTenderHubActive =
     !isDashboardActive &&
     !isReportsActive &&
+    !isTenderEditActive &&
     (pathname === "/tender" ||
       pathname.startsWith("/tender") ||
       pathname.startsWith("/bills") ||
@@ -59,6 +62,16 @@ export function Sidebar({
             href: "/reports",
             icon: BarChart3,
             active: isReportsActive,
+          },
+        ]
+      : []),
+    ...(isAdmin
+      ? [
+          {
+            label: "Edit Tenders",
+            href: "/tender-edit",
+            icon: Pencil,
+            active: isTenderEditActive,
           },
         ]
       : []),

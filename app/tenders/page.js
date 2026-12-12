@@ -11,10 +11,12 @@ import {
   Receipt,
   ShieldCheck,
   CheckCircle2,
+  Pencil,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
+import { AdminTenderEditModal } from "@/components/forms/AdminTenderEditModal";
 import {
   TenderBillReportButton,
   TenderBillReportModal,
@@ -23,6 +25,8 @@ import {
   TenderLedgerButton,
   TenderLedgerModal,
 } from "@/components/common/TenderLedgerModal";
+import { useAuth } from "@/contexts/AuthContext";
+import { useMasters } from "@/hooks/useMasters";
 import {
   getTenderById,
   getEffectiveTenderStatus,
@@ -35,6 +39,10 @@ import { formatCurrency, formatDate, formatDateTime } from "@/utils/formatters";
 function TenderDetailContent() {
   const searchParams = useSearchParams();
   const tenderId = searchParams?.get("id") || "";
+  const { isAdmin } = useAuth();
+  const { firms, partners, departments, workTypes } = useMasters({
+    activeOnly: false,
+  });
 
   const [detailState, setDetailState] = useState({
     loadedId: "",
@@ -45,6 +53,8 @@ function TenderDetailContent() {
   });
   const [reportOpen, setReportOpen] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     if (!tenderId) return;
@@ -80,7 +90,7 @@ function TenderDetailContent() {
     return () => {
       active = false;
     };
-  }, [tenderId]);
+  }, [tenderId, refreshTick]);
 
   const loading = Boolean(tenderId && detailState.loadedId !== tenderId);
   const tender = detailState.loadedId === tenderId ? detailState.tender : null;
@@ -129,6 +139,16 @@ function TenderDetailContent() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#063b2b] hover:bg-[#0b5a41] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Tender (Admin)</span>
+                </button>
+              )}
               <TenderBillReportButton
                 tenderId={tender?.id}
                 onSelectReport={(sheetId) => setReportOpen({ sheetId })}
@@ -536,6 +556,17 @@ function TenderDetailContent() {
         tenderId={tender?.id}
         tenderInfo={tender}
         bills={bills}
+      />
+
+      <AdminTenderEditModal
+        isOpen={editOpen}
+        tender={tender}
+        firms={firms}
+        partners={partners}
+        departments={departments}
+        workTypes={workTypes}
+        onClose={() => setEditOpen(false)}
+        onSaved={() => setRefreshTick((k) => k + 1)}
       />
     </DashboardShell>
   );
