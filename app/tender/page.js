@@ -24,6 +24,7 @@ import {
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/contexts/ToastContext";
 import { useMasters } from "@/hooks/useMasters";
 import { USER_ROLES } from "@/constants/tenderConstants";
 import { saveHubContext } from "@/components/layout/PageContextBar";
@@ -32,6 +33,7 @@ import { getPartnerFirmIds } from "@/services/partnerService";
 export default function TenderHubPage() {
   const router = useRouter();
   const { userProfile, isAdmin, canViewReports } = useAuth();
+  const toast = useToast();
   const role = userProfile?.role || USER_ROLES.EMPLOYEE;
   const { partners, firms, loading } = useMasters({ activeOnly: true });
 
@@ -95,12 +97,12 @@ export default function TenderHubPage() {
     [mainSubMenus, role]
   );
 
-  const [selectedSubMenuId, setSelectedSubMenuId] = useState("tender-search");
+  const [selectedSubMenuId, setSelectedSubMenuId] = useState("");
   const [selectedPartnerId, setSelectedPartnerId] = useState("");
   const [selectedFirmId, setSelectedFirmId] = useState("");
 
   const activeSubMenu =
-    visibleSubMenus.find((m) => m.id === selectedSubMenuId) || visibleSubMenus[0];
+    visibleSubMenus.find((m) => m.id === selectedSubMenuId) || null;
 
   const selectedPartner =
     selectedPartnerId === "ALL"
@@ -119,10 +121,24 @@ export default function TenderHubPage() {
     return firms;
   }, [selectedPartnerId, partners, firms]);
 
-  const selectedFirm = firms.find((f) => f.id === selectedFirmId) || null;
+  const selectedFirm =
+    selectedFirmId === "ALL"
+      ? { id: "ALL", firmName: "All Firms" }
+      : firms.find((f) => f.id === selectedFirmId) || null;
 
   const navigateToSubMenu = (menu = activeSubMenu, firmObj = selectedFirm) => {
-    if (!menu) return;
+    if (!menu) {
+      toast.error("Please select a Sub-Menu first (Step 1).");
+      return;
+    }
+    if (!selectedPartner) {
+      toast.error("Please select a Partner next (Step 2).");
+      return;
+    }
+    if (!firmObj) {
+      toast.error("Please select a Firm to open (Step 3).");
+      return;
+    }
     saveHubContext({
       partnerId: selectedPartner?.id || "",
       partnerName: selectedPartner?.partnerName || "",
@@ -163,15 +179,20 @@ export default function TenderHubPage() {
                 </h2>
               </div>
               <p className="text-xs text-emerald-50/95">
-                Select a Partner and Firm below, then choose any main Tender menu option to proceed step by step.
+                Step 1: Select a Tender Sub-Menu, Step 2: Select a Partner, Step 3: Select a Firm to open.
               </p>
               <div className="pt-1 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={!activeSubMenu || !selectedPartner || !selectedFirm}
                   onClick={() => navigateToSubMenu(activeSubMenu)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#063b2b] hover:bg-emerald-50 text-xs font-bold shadow-xs transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#063b2b] hover:bg-emerald-50 text-xs font-bold shadow-xs transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <span>Open {activeSubMenu?.label}</span>
+                  <span>
+                    {activeSubMenu
+                      ? `Open ${activeSubMenu.label}`
+                      : "Select Menu, Partner & Firm"}
+                  </span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -260,8 +281,12 @@ export default function TenderHubPage() {
                 <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
                   1. SELECT TENDER SUB-MENU
                 </span>
-                <span className="px-2 py-0.5 rounded bg-[#0c8f54] text-white text-[10px] font-bold uppercase">
-                  {activeSubMenu?.label}
+                <span
+                  className={`px-2 py-0.5 rounded text-white text-[10px] font-bold uppercase ${
+                    activeSubMenu ? "bg-[#0c8f54]" : "bg-amber-600"
+                  }`}
+                >
+                  {activeSubMenu?.label || "Select Menu"}
                 </span>
               </div>
 
@@ -287,7 +312,8 @@ export default function TenderHubPage() {
                           key={menu.id}
                           onClick={() => {
                             setSelectedSubMenuId(menu.id);
-                            navigateToSubMenu(menu);
+                            setSelectedPartnerId("");
+                            setSelectedFirmId("");
                           }}
                           className={`cursor-pointer transition-colors ${
                             isSelected
@@ -354,6 +380,10 @@ export default function TenderHubPage() {
 
                     <tr
                       onClick={() => {
+                        if (!activeSubMenu) {
+                          toast.error("Please select a Sub-Menu first (Step 1).");
+                          return;
+                        }
                         setSelectedPartnerId("ALL");
                         setSelectedFirmId("");
                       }}
@@ -397,6 +427,10 @@ export default function TenderHubPage() {
                           <tr
                             key={p.id}
                             onClick={() => {
+                              if (!activeSubMenu) {
+                                toast.error("Please select a Sub-Menu first (Step 1).");
+                                return;
+                              }
                               setSelectedPartnerId(p.id);
                               setSelectedFirmId("");
                             }}
@@ -466,46 +500,75 @@ export default function TenderHubPage() {
                           </div>
                         </td>
                       </tr>
-                    ) : firmsForPartner.length === 0 ? (
-                      <tr className="bg-[#fef08a]">
-                        <td
-                          colSpan={2}
-                          className="py-5 px-4 text-center text-xs text-slate-700"
-                        >
-                          No active firms available.
-                        </td>
-                      </tr>
                     ) : (
-                      firmsForPartner.map((firm, idx) => {
-                        const isSelected = selectedFirmId === firm.id;
-                        return (
-                          <tr
-                            key={firm.id}
-                            onClick={() => {
-                              setSelectedFirmId(firm.id);
-                              navigateToSubMenu(activeSubMenu, firm);
-                            }}
-                            className={`cursor-pointer transition-colors ${
-                              isSelected
-                                ? "bg-[#1f6a3b] text-white"
-                                : "bg-[#fef08a] hover:bg-[#fde047] text-slate-900"
-                            }`}
-                          >
-                            <td className="py-2 px-3 border-b border-r border-slate-300/80 text-center text-xs font-bold">
-                              {idx + 1}
-                            </td>
-                            <td className="py-2 px-3 border-b border-slate-300/80 text-xs font-bold">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Building2 className="h-3.5 w-3.5 shrink-0" />
-                                  <span className="truncate">{firm.firmName}</span>
-                                </div>
-                                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                      <>
+                        <tr
+                          onClick={() => {
+                            const allFirmObj = { id: "ALL", firmName: "All Firms" };
+                            setSelectedFirmId("ALL");
+                            navigateToSubMenu(activeSubMenu, allFirmObj);
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            selectedFirmId === "ALL"
+                              ? "bg-[#1f6a3b] text-white"
+                              : "bg-[#fef08a] hover:bg-[#fde047] text-slate-900"
+                          }`}
+                        >
+                          <td className="py-2 px-3 border-b border-r border-slate-300/80 text-center text-xs font-bold">
+                            *
+                          </td>
+                          <td className="py-2 px-3 border-b border-slate-300/80 text-xs font-bold">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">All Firms</span>
                               </div>
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                            </div>
+                          </td>
+                        </tr>
+                        {firmsForPartner.length === 0 ? (
+                          <tr className="bg-[#fef08a]">
+                            <td
+                              colSpan={2}
+                              className="py-5 px-4 text-center text-xs text-slate-700"
+                            >
+                              No active firms available.
                             </td>
                           </tr>
-                        );
-                      })
+                        ) : (
+                          firmsForPartner.map((firm, idx) => {
+                            const isSelected = selectedFirmId === firm.id;
+                            return (
+                              <tr
+                                key={firm.id}
+                                onClick={() => {
+                                  setSelectedFirmId(firm.id);
+                                  navigateToSubMenu(activeSubMenu, firm);
+                                }}
+                                className={`cursor-pointer transition-colors ${
+                                  isSelected
+                                    ? "bg-[#1f6a3b] text-white"
+                                    : "bg-[#fef08a] hover:bg-[#fde047] text-slate-900"
+                                }`}
+                              >
+                                <td className="py-2 px-3 border-b border-r border-slate-300/80 text-center text-xs font-bold">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2 px-3 border-b border-slate-300/80 text-xs font-bold">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="truncate">{firm.firmName}</span>
+                                    </div>
+                                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </>
                     )}
                   </tbody>
                 </table>

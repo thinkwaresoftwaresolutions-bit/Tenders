@@ -63,7 +63,11 @@ function resolveBaseRowValues(bill, report) {
       : toNum(report?.bDifference);
 
   return {
-    departmentSendDate: bill.departmentSendDate || report?.bBillDate || "",
+    departmentSendDate:
+      bill.departmentSendDate ||
+      bill.supervisorBillDate ||
+      report?.bBillDate ||
+      "",
     billNumber: bill.billNumber || report?.bBillNo || "",
     billAmount: amount > 0 ? String(amount) : "",
     lastReceivedDate: bill.lastReceivedDate || report?.bChequeDate || "",

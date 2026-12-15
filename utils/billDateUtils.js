@@ -155,9 +155,17 @@ export function evaluateBillDateStatus(
   };
 }
 
+export function isBillCompletedForDateRule(bill) {
+  return Boolean(
+    bill &&
+      (Number(bill.billAmount || 0) > 0 ||
+        COMPLETED_BILL_STATUSES.has(bill.status))
+  );
+}
+
 /**
  * Return all billing records and active tenders whose Bill Date window has expired
- * and whose bill has not yet reached Bill Department / Bill Receive.
+ * and whose bill amount has not yet been entered (or reached Department / Receive).
  */
 export function getOverBillDateEntries(
   tenders = [],
@@ -173,10 +181,10 @@ export function getOverBillDateEntries(
   const seenKeys = new Set();
   const entries = [];
 
-  // 1. Existing billing records not yet submitted to Department / Received
+  // 1. Existing billing records where bill amount is not entered yet
   bills.forEach((bill) => {
     const key = `${bill.tenderId}__${bill.billingMonth}`;
-    if (COMPLETED_BILL_STATUSES.has(bill.status)) {
+    if (isBillCompletedForDateRule(bill)) {
       completedKeys.add(key);
       return;
     }

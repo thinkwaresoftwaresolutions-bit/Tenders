@@ -43,7 +43,6 @@ import {
   sendBillToDepartment,
   recordBillPayment,
   updateBillAmount,
-  updateBillReceivedAmount,
 } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
 import {
@@ -59,7 +58,10 @@ import {
   getDaysRemaining,
   getTodayISO,
 } from "@/utils/formatters";
-import { evaluateBillDateStatus } from "@/utils/billDateUtils";
+import {
+  evaluateBillDateStatus,
+  isBillCompletedForDateRule,
+} from "@/utils/billDateUtils";
 
 function BillsContent() {
   const { userProfile } = useAuth();
@@ -85,6 +87,9 @@ function BillsContent() {
   const [viewBill, setViewBill] = useState(null);
   const [reportBill, setReportBill] = useState(null);
   const [ledgerBill, setLedgerBill] = useState(null);
+  const [supervisorModalBills, setSupervisorModalBills] = useState([]);
+  const [supervisorBillNo, setSupervisorBillNo] = useState("");
+  const [supervisorBillDate, setSupervisorBillDate] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [savingInlineKey, setSavingInlineKey] = useState(null);
@@ -327,17 +332,58 @@ function BillsContent() {
       "Failed to send to Bill Process."
     );
 
+  const getEffectiveBillAmount = (bill) => {
+    const draftKey = `${bill.id}:billAmount`;
+    if (inlineDrafts[draftKey] !== undefined) {
+      const parsed = Number(inlineDrafts[draftKey]);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return Number(bill.billAmount || 0);
+  };
+
   const handleDirectHoldSelected = async () => {
     if (selectedBills.length === 0) {
       toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const missingAmountBills = selectedBills.filter(
+      (b) => !(getEffectiveBillAmount(b) > 0)
+    );
+    if (missingAmountBills.length > 0) {
+      const preview = missingAmountBills
+        .slice(0, 3)
+        .map((b) => b.tenderUniqueId || b.tenderNumber)
+        .join(", ");
+      const extra =
+        missingAmountBills.length > 3
+          ? ` +${missingAmountBills.length - 3} more`
+          : "";
+      toast.error(
+        `Bill Office Hold me bhejne se pehle Bill Amount likhna zaroori hai (${preview}${extra}).`
+      );
       return;
     }
     setSubmitting(true);
     try {
       const today = getTodayISO();
       for (const bill of selectedBills) {
+        const draftKey = `${bill.id}:billAmount`;
+        const effectiveAmt = getEffectiveBillAmount(bill);
+        let billForTransition = bill;
+        if (
+          inlineDrafts[draftKey] !== undefined &&
+          effectiveAmt !== Number(bill.billAmount || 0)
+        ) {
+          await updateBillAmount(bill, effectiveAmt, userProfile);
+          billForTransition = { ...bill, billAmount: effectiveAmt };
+          setInlineDrafts((prev) => {
+            const next = { ...prev };
+            delete next[draftKey];
+            return next;
+          });
+        }
         await holdBillRecord(
-          bill,
+          billForTransition,
           { holdDate: today, holdReason: "Moved to Bill Office Hold" },
           userProfile
         );
@@ -351,17 +397,55 @@ function BillsContent() {
     }
   };
 
-  const handleDirectSendToSupervisor = () =>
-    runBatchTransition(
-      (bill, today) =>
-        sendBillToSupervisor(
-          bill,
-          { supervisorDate: today, remarks: "Sent from Bill Office Hold" },
-          userProfile
-        ),
-      `${selectedBills.length} bill(s) sent to Supervisor.`,
-      "Failed to send to Supervisor."
+  const handleDirectSendToSupervisor = () => {
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const first = selectedBills[0];
+    setSupervisorBillNo(selectedBills.length === 1 ? first?.billNumber || "" : "");
+    setSupervisorBillDate(
+      selectedBills.length === 1 ? first?.supervisorBillDate || "" : ""
     );
+    setSupervisorModalBills(selectedBills);
+  };
+
+  const handleConfirmSendToSupervisor = async (e) => {
+    e.preventDefault();
+    const cleanNo = supervisorBillNo.trim();
+    const cleanDate = supervisorBillDate.trim();
+    if (!cleanNo || !cleanDate) {
+      toast.error("Bill Number aur Bill Date dono likhna zaroori hai.");
+      return;
+    }
+    if (supervisorModalBills.length === 0) return;
+
+    setSubmitting(true);
+    try {
+      for (const bill of supervisorModalBills) {
+        await sendBillToSupervisor(
+          bill,
+          {
+            billNumber: cleanNo,
+            billDate: cleanDate,
+            remarks: `Sent from Bill Office Hold (Bill No: ${cleanNo}, Bill Date: ${cleanDate})`,
+          },
+          userProfile
+        );
+      }
+      toast.success(
+        `${supervisorModalBills.length} bill(s) sent to Supervisor (Bill No: ${cleanNo}).`
+      );
+      setSupervisorModalBills([]);
+      setSupervisorBillNo("");
+      setSupervisorBillDate("");
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to send to Supervisor.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleDirectSendDeptSelected = async () => {
     if (selectedBills.length === 0) {
@@ -784,8 +868,9 @@ function BillsContent() {
                     <th>7</th>
                     <th>8</th>
                     <th>9</th>
-                    <th>10</th>
-                    <th>11</th>
+                    {activeTab !== "all" && activeTab !== "not-ready" && (
+                      <th>10</th>
+                    )}
                   </tr>
                   <tr className="ledger-head-row">
                     <th></th>
@@ -797,8 +882,9 @@ function BillsContent() {
                     <th>Location, Dept &amp; Work Type</th>
                     <th>End Date</th>
                     <th className="text-right">Tender Value</th>
-                    <th className="text-right">Bill Amount</th>
-                    <th className="text-right">Received</th>
+                    {activeTab !== "all" && activeTab !== "not-ready" && (
+                      <th className="text-right">Bill Amount</th>
+                    )}
                     <th>Bill Status</th>
                     <th className="text-right">Action</th>
                   </tr>
@@ -813,12 +899,11 @@ function BillsContent() {
                     <td className="text-right whitespace-nowrap">
                       {formatCurrency(filtered.reduce((s, x) => s + Number(x.tenderValue || 0), 0))}
                     </td>
-                    <td className="text-right whitespace-nowrap">
-                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.billAmount || 0), 0))}
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.receivedAmount || 0), 0))}
-                    </td>
+                    {activeTab !== "all" && activeTab !== "not-ready" && (
+                      <td className="text-right whitespace-nowrap">
+                        {formatCurrency(filtered.reduce((s, x) => s + Number(x.billAmount || 0), 0))}
+                      </td>
+                    )}
                     <td colSpan={2} className="text-center">-</td>
                   </tr>
                   {paginated.map((b, idx) => {
@@ -914,9 +999,7 @@ function BillsContent() {
                           const bd = b.tenderDate || linkedTender?.tenderDate || "";
                           if (!bd) return null;
                           const info = evaluateBillDateStatus(b.billingMonth, bd, getTodayISO());
-                          const isFinished =
-                            b.status === BILL_STATUS.BILL_SENT ||
-                            b.status === BILL_STATUS.BILL_RECEIVED;
+                          const isFinished = isBillCompletedForDateRule(b);
                           return (
                             <div className="mt-1 space-y-0.5">
                               <div className="text-[10px] font-semibold text-indigo-700">
@@ -934,25 +1017,29 @@ function BillsContent() {
                       <td className="text-right font-semibold whitespace-nowrap">
                         {formatCurrency(b.tenderValue)}
                       </td>
-                      <td className="text-right font-semibold whitespace-nowrap">
-                        {renderInlineAmountCell(
-                          b,
-                          "billAmount",
-                          updateBillAmount,
-                          "Bill Amount"
-                        )}
-                      </td>
-                      <td className="text-right font-semibold whitespace-nowrap">
-                        {renderInlineAmountCell(
-                          b,
-                          "receivedAmount",
-                          updateBillReceivedAmount,
-                          "Received Amount"
-                        )}
-                      </td>
+                      {activeTab !== "all" && activeTab !== "not-ready" && (
+                        <td className="text-right font-semibold whitespace-nowrap">
+                          {renderInlineAmountCell(
+                            b,
+                            "billAmount",
+                            updateBillAmount,
+                            "Bill Amount"
+                          )}
+                        </td>
+                      )}
                       <td>
                         <div className="flex flex-col items-start gap-1">
                           <StatusBadge status={b.status} type="bill" />
+                          {b.billNumber && (
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold whitespace-nowrap">
+                              Bill No: {b.billNumber}
+                            </span>
+                          )}
+                          {b.supervisorBillDate && (
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium whitespace-nowrap">
+                              Bill Date: {formatDate(b.supervisorBillDate)}
+                            </span>
+                          )}
                           {sheetCompleted ? (
                             <span className="inline-flex px-1.5 py-0.5 rounded bg-[#dcfce7] text-[#065f46] border border-emerald-300 text-[10px] font-bold whitespace-nowrap">
                               ✓ Completed
@@ -1138,6 +1225,17 @@ function BillsContent() {
                 <dt className="text-slate-500">Tender No.</dt>
                 <dd className="font-medium text-slate-900">{viewBill.tenderNumber || "-"}</dd>
               </div>
+              {(viewBill.billNumber || viewBill.supervisorBillDate) && (
+                <div>
+                  <dt className="text-slate-500">Bill No. &amp; Bill Date</dt>
+                  <dd className="font-semibold text-indigo-800">
+                    {viewBill.billNumber || "-"}
+                    {viewBill.supervisorBillDate
+                      ? ` • ${formatDate(viewBill.supervisorBillDate)}`
+                      : ""}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-slate-500">Bill Amount (Manual)</dt>
                 <dd className="font-bold text-slate-900">
@@ -1224,6 +1322,95 @@ function BillsContent() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Send to Supervisor Modal (Bill Number & Bill Date Required) */}
+      <Modal
+        isOpen={supervisorModalBills.length > 0}
+        onClose={() => {
+          if (submitting) return;
+          setSupervisorModalBills([]);
+        }}
+        title="Send to Supervisor"
+        subtitle={
+          supervisorModalBills.length === 1
+            ? `${supervisorModalBills[0]?.tenderUniqueId} • ${supervisorModalBills[0]?.billingMonthLabel}`
+            : `${supervisorModalBills.length} Bills Selected from Bill Office Hold`
+        }
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setSupervisorModalBills([])}
+              className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="supervisor-send-form"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#2e7d32] hover:bg-[#236127] rounded-lg disabled:opacity-50"
+            >
+              {submitting ? "Sending..." : "Confirm & Send to Supervisor"}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="supervisor-send-form"
+          onSubmit={handleConfirmSendToSupervisor}
+          className="space-y-4"
+        >
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#063b2b]">
+            <p className="font-semibold">
+              Selected Bill(s):{" "}
+              <span className="font-mono">
+                {supervisorModalBills
+                  .map((b) => b.tenderUniqueId)
+                  .slice(0, 4)
+                  .join(", ")}
+                {supervisorModalBills.length > 4
+                  ? ` +${supervisorModalBills.length - 4} more`
+                  : ""}
+              </span>
+            </p>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Supervisor ko bhejne se pehle Bill Number aur Bill Date likhna zaroori hai.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Bill Number <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={supervisorBillNo}
+                onChange={(e) => setSupervisorBillNo(e.target.value)}
+                placeholder="e.g. BILL/2026/001"
+                className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Bill Date <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={supervisorBillDate}
+                onChange={(e) => setSupervisorBillDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+              />
+            </div>
+          </div>
+        </form>
       </Modal>
 
       <TenderBillReportModal

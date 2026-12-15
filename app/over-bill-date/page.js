@@ -148,8 +148,8 @@ export default function TenderOverBillDatePage() {
                 Auto Over Bill Date Alert (Bill Date Window Crossed)
               </p>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                Jaise <strong>Bill Date: 25-7</strong> ka matlab bill har mahine ki{" "}
-                <strong>25</strong> tarikh se agle mahine ki <strong>7</strong> tarikh tk ban jana chahiye. Date cross hone par tender automatically yahan show hota hai jab tk bill <strong>Bill Department</strong> me send na ho.
+                Jaise <strong>Bill Date: 25-7</strong> ka matlab bill amount har mahine ki{" "}
+                <strong>25</strong> tarikh se agle mahine ki <strong>7</strong> tarikh tk dal jani chahiye. Date cross hone tk Bill Amount nahi dalne par tender automatically yahan show hota hai; Process se Hold me bhejte time Bill Amount dalte hi woh yahan se hat jata hai.
               </p>
             </div>
           </div>
@@ -201,7 +201,7 @@ export default function TenderOverBillDatePage() {
           <EmptyState
             icon={AlertTriangle}
             title="No Over Bill Date Tenders"
-            description="Sabhi tenders ka bill date ke andar hai ya Bill Department me bheja ja chuka hai."
+            description="Sabhi tenders ki Bill Amount date ke andar dal chuki hai ya koi bill date cross nahi hui hai."
           />
         ) : (
           <div className="ledger-table-wrap">

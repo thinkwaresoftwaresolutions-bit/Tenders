@@ -73,7 +73,7 @@ export function useHubContext() {
 
 export function matchesHubContext(record, hubContext) {
   if (!record || !hubContext) return true;
-  if (hubContext.firmId) {
+  if (hubContext.firmId && hubContext.firmId !== "ALL") {
     if (record.firmId) return record.firmId === hubContext.firmId;
     if (hubContext.firmName && record.firmName) {
       return record.firmName === hubContext.firmName;

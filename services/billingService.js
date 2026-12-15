@@ -216,7 +216,7 @@ export async function moveTenderToBilling(
 
 async function transitionBillStage(
   bill,
-  { nextStatus, dateField, remarksField, actionDate, actionLabel, remarks },
+  { nextStatus, dateField, remarksField, actionDate, actionLabel, remarks, extraUpdates = {} },
   user
 ) {
   if (!bill?.id) throw new Error("Invalid billing record.");
@@ -227,6 +227,7 @@ async function transitionBillStage(
     status: nextStatus,
     [dateField]: finalDate,
     [remarksField]: cleanRemarks,
+    ...extraUpdates,
   };
 
   if (!isFirebaseConfigured || !db) {
@@ -313,18 +314,27 @@ export async function moveBillToProcess(
 
 export async function sendBillToSupervisor(
   bill,
-  { supervisorDate = "", remarks = "" } = {},
+  { billNumber = "", billDate = "", supervisorDate = "", remarks = "" } = {},
   user
 ) {
+  const cleanBillNo = String(billNumber || bill.billNumber || "").trim();
+  const cleanBillDate = String(billDate || supervisorDate || "").trim();
+  if (!cleanBillNo || !cleanBillDate) {
+    throw new Error("Bill Number and Bill Date are required to send to Supervisor.");
+  }
   await transitionBillStage(
     bill,
     {
       nextStatus: BILL_STATUS.BILL_SUPERVISOR,
       dateField: "supervisorSendDate",
       remarksField: "supervisorSendRemarks",
-      actionDate: supervisorDate,
+      actionDate: cleanBillDate,
       actionLabel: `Sent to Supervisor (${bill.billingMonthLabel})`,
-      remarks,
+      remarks: remarks || `Bill No: ${cleanBillNo}, Bill Date: ${cleanBillDate}`,
+      extraUpdates: {
+        billNumber: cleanBillNo,
+        supervisorBillDate: cleanBillDate,
+      },
     },
     user
   );
