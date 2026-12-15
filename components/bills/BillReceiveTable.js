@@ -64,8 +64,8 @@ function resolveBaseRowValues(bill, report) {
 
   return {
     departmentSendDate:
-      bill.departmentSendDate ||
       bill.supervisorBillDate ||
+      bill.departmentSendDate ||
       report?.bBillDate ||
       "",
     billNumber: bill.billNumber || report?.bBillNo || "",
@@ -271,7 +271,7 @@ export function BillReceiveTable({
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>
                 Location, Dept &amp; Work Type
               </th>
-              <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>Date</th>
+              <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>Bill Date</th>
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>Bill no.</th>
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>month</th>
               <th className={`py-2 px-2.5 text-right ${cellBorder} whitespace-nowrap`}>

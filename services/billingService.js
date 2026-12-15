@@ -334,6 +334,7 @@ export async function sendBillToSupervisor(
       extraUpdates: {
         billNumber: cleanBillNo,
         supervisorBillDate: cleanBillDate,
+        departmentSendDate: cleanBillDate,
       },
     },
     user
@@ -497,8 +498,10 @@ export async function updateBillReceiveDetails(
     throw new Error("Amounts cannot be negative.");
   }
   const totalBalance = amtNum - (recvNum + tdsNum + gstNum + diffNum);
+  const cleanDeptDate = (departmentSendDate || "").trim();
   const updates = {
-    departmentSendDate: (departmentSendDate || "").trim(),
+    departmentSendDate: cleanDeptDate,
+    supervisorBillDate: cleanDeptDate,
     billNumber: (billNumber || "").trim(),
     billAmount: amtNum,
     lastReceivedDate: (lastReceivedDate || "").trim(),

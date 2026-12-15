@@ -461,7 +461,7 @@ function BillsContent() {
           {
             billNumber: bill.billNumber || bill.tenderNumber || bill.tenderUniqueId,
             billAmount: Number(bill.billAmount || 0),
-            departmentSendDate: today,
+            departmentSendDate: bill.supervisorBillDate || today,
             remarks: bill.billSendRemarks || "",
           },
           null,
