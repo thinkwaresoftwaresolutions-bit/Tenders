@@ -105,6 +105,7 @@ export function BillReceiveTable({
   onPageChange,
   onPageSizeChange = null,
   billReportMap,
+  tenderMap = {},
   userProfile,
   onOpenReport,
   onOpenLedger,
@@ -197,7 +198,7 @@ export function BillReceiveTable({
             {/* Group Header Row matching Excel Format */}
             <tr className="text-[11px] font-bold text-slate-950 text-center">
               <th
-                colSpan={2}
+                colSpan={3}
                 className={`py-1.5 px-2 bg-slate-100 ${cellBorder} whitespace-nowrap`}
               >
                 Tender Details
@@ -237,6 +238,7 @@ export function BillReceiveTable({
             <tr className="bg-[#b8cce4] text-slate-950 text-[10.5px] font-bold text-center">
               <th className={`py-1 px-2 ${cellBorder} whitespace-nowrap`}>S.No</th>
               <th className={`py-1 px-2 ${cellBorder} whitespace-nowrap`}>Tender</th>
+              <th className={`py-1 px-2 ${cellBorder} whitespace-nowrap`}>Dept / Loc</th>
               <th className={`py-1 px-2 ${cellBorder}`}>1</th>
               <th className={`py-1 px-2 ${cellBorder}`}>2</th>
               <th className={`py-1 px-2 ${cellBorder}`}>3</th>
@@ -261,6 +263,9 @@ export function BillReceiveTable({
               </th>
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>
                 Unique ID &amp; Firm
+              </th>
+              <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>
+                Location, Dept &amp; Work Type
               </th>
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>Date</th>
               <th className={`py-2 px-2.5 ${cellBorder} whitespace-nowrap`}>Bill no.</th>
@@ -298,7 +303,7 @@ export function BillReceiveTable({
             {/* Total Summary Row */}
             <tr className="bg-[#fde8c8] text-slate-950 text-[11.5px] font-bold">
               <td className={`py-1.5 px-2 text-center ${bodyCellBorder}`}>TOTAL</td>
-              <td colSpan={4} className={`py-1.5 px-2.5 ${bodyCellBorder}`}>
+              <td colSpan={5} className={`py-1.5 px-2.5 ${bodyCellBorder}`}>
                 {filtered.length} Received Bill(s)
               </td>
               <td className={`py-1.5 px-2.5 text-right whitespace-nowrap ${bodyCellBorder}`}>
@@ -330,6 +335,7 @@ export function BillReceiveTable({
             {paginated.map((b, idx) => {
               const report =
                 billReportMap[makeBillReportDocId(b.tenderId, b.billingMonth)] || null;
+              const linkedTender = tenderMap[b.tenderId] || null;
               const sheetCompleted = isAttendanceSheetCompleted(report);
               const { merged, numeric } = resolveEffectiveRow(
                 b,
@@ -362,6 +368,17 @@ export function BillReceiveTable({
                       {b.tenderUniqueId}
                     </Link>
                     <span className="text-[11px] text-slate-600">{b.firmName}</span>
+                  </td>
+                  <td className={`py-2 px-2.5 ${bodyCellBorder} min-w-[190px]`}>
+                    <div className="font-semibold text-slate-900 leading-snug">
+                      {b.departmentName || linkedTender?.departmentName || "-"}
+                    </div>
+                    <div className="text-[11px] text-[#0b6e4f] font-medium">
+                      {b.workTypeName || linkedTender?.workTypeName || "-"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Loc: {b.location || linkedTender?.location || "-"}
+                    </div>
                   </td>
 
                   {/* 1. bill send -> Date */}

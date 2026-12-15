@@ -139,13 +139,17 @@ function getPageTitle(pathname, tab) {
   }
   if (pathname.startsWith("/tender-not-receive")) return "1. TENDER FIGHT (NOT AWARD)";
   if (pathname.startsWith("/bills")) {
-    if (tab === "current-bill") return "1. MAKE CURRENT BILL";
-    if (tab === "not-ready") return "2. BILL NOT READY";
-    if (tab === "process") return "3. BILL PROCESS";
-    if (tab === "hold") return "4. BILL OFFICE HOLD";
-    if (tab === "supervisor") return "5. SEND TO SUPERVISOR";
-    if (tab === "sent") return "6. BILL DEPARTMENT";
-    if (tab === "received") return "7. BILL RECEIVE";
+    if (
+      tab === "current-bill" ||
+      tab === "not-ready" ||
+      tab === "process" ||
+      tab === "hold" ||
+      tab === "supervisor" ||
+      tab === "sent" ||
+      tab === "received"
+    ) {
+      return "MAKE CURRENT BILL";
+    }
     return "26 REPORT ALL MONTH";
   }
   if (pathname.startsWith("/overdue-tenders")) return "1. 100% END TENDER";
@@ -298,12 +302,7 @@ export function PageContextBar() {
       },
       {
         section: "bill-not-ready",
-        label: `MAKE CURRENT BILL (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_CURRENT).length})`,
-        href: "/bills?tab=current-bill",
-      },
-      {
-        section: "bill-not-ready",
-        label: `BILL NOT READY (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_NOT_READY).length})`,
+        label: `BILL NOT READY (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_NOT_READY || b.status === BILL_STATUS.BILL_CURRENT).length})`,
         href: "/bills?tab=not-ready",
       },
       {
@@ -414,6 +413,8 @@ export function PageContextBar() {
 
   // Match current route against active section particulars
   const currentValue = useMemo(() => {
+    const normalizedPath =
+      pathname && pathname !== "/" ? pathname.replace(/\/+$/, "") : pathname;
     if (activeSection === "report-26") {
       if (monthParam === "ALL") return "/bills?month=ALL";
       if (monthParam) {
@@ -427,10 +428,11 @@ export function PageContextBar() {
       if (currMatch) return currMatch.href;
       return sectionParticulars[0]?.href || "/bills?month=ALL";
     }
-    const full = tab ? `${pathname}?tab=${tab}` : pathname;
+    const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
+    const full = effectiveTab ? `${normalizedPath}?tab=${effectiveTab}` : normalizedPath;
     const exact = sectionParticulars.find((p) => p.href === full);
     if (exact) return exact.href;
-    const byPath = sectionParticulars.find((p) => p.href.split("?")[0] === pathname);
+    const byPath = sectionParticulars.find((p) => p.href.split("?")[0] === normalizedPath);
     return byPath ? byPath.href : "";
   }, [activeSection, monthParam, pathname, tab, sectionParticulars]);
 

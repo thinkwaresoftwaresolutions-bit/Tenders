@@ -60,7 +60,7 @@ export default function TenderHubPage() {
       {
         id: "bill-not-ready",
         label: "MAKE CURRENT BILL",
-        href: "/bills?tab=current-bill",
+        href: "/bills?tab=not-ready",
         icon: FileText,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
       },

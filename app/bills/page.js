@@ -36,7 +36,6 @@ import { useToast } from "@/contexts/ToastContext";
 import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import {
   subscribeToBillingRecords,
-  moveBillToCurrent,
   moveBillToNotReady,
   moveBillToProcess,
   holdBillRecord,
@@ -68,7 +67,8 @@ function BillsContent() {
   const router = useRouter();
   const hubContext = useHubContext();
 
-  const activeTab = searchParams?.get("tab") || "all";
+  const rawTab = searchParams?.get("tab") || "all";
+  const activeTab = rawTab === "current-bill" ? "not-ready" : rawTab;
   const monthParam = searchParams?.get("month") || "";
 
   const [records, setRecords] = useState([]);
@@ -156,8 +156,12 @@ function BillsContent() {
   const tabRecords = useMemo(() => {
     return scopedRecords.filter((r) => {
       if (activeTab === "all") return true;
-      if (activeTab === "current-bill") return r.status === BILL_STATUS.BILL_CURRENT;
-      if (activeTab === "not-ready") return r.status === BILL_STATUS.BILL_NOT_READY;
+      if (activeTab === "not-ready") {
+        return (
+          r.status === BILL_STATUS.BILL_NOT_READY ||
+          r.status === BILL_STATUS.BILL_CURRENT
+        );
+      }
       if (activeTab === "process") return r.status === BILL_STATUS.BILL_PROCESS;
       if (activeTab === "hold") return r.status === BILL_STATUS.BILL_HOLD;
       if (activeTab === "supervisor") return r.status === BILL_STATUS.BILL_SUPERVISOR;
@@ -209,6 +213,9 @@ function BillsContent() {
           !(r.billNumber || "").toLowerCase().includes(q) &&
           !(r.workOrderNumber || "").toLowerCase().includes(q) &&
           !(r.firmName || "").toLowerCase().includes(q) &&
+          !(r.departmentName || tenderMap[r.tenderId]?.departmentName || "").toLowerCase().includes(q) &&
+          !(r.workTypeName || tenderMap[r.tenderId]?.workTypeName || "").toLowerCase().includes(q) &&
+          !(r.location || tenderMap[r.tenderId]?.location || "").toLowerCase().includes(q) &&
           !(r.billingMonthLabel || formatMonthLabel(r.billingMonth)).toLowerCase().includes(q)
         ) {
           return false;
@@ -224,7 +231,7 @@ function BillsContent() {
           { numeric: true, sensitivity: "base" }
         );
       });
-  }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search]);
+  }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search, tenderMap]);
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
@@ -287,37 +294,25 @@ function BillsContent() {
     try {
       const today = getTodayISO();
       for (const bill of pendingOnly) {
-        await moveBillToCurrent(
+        await moveBillToNotReady(
           bill,
-          { currentDate: today, remarks: "Sent from 26 Report All Month" },
+          { notReadyDate: today, remarks: "Sent from 26 Report All Month" },
           userProfile
         );
       }
       const skipped = selectedBills.length - pendingOnly.length;
       toast.success(
         skipped > 0
-          ? `${pendingOnly.length} bill(s) sent to Make Current Bill (${skipped} already sent).`
-          : `${pendingOnly.length} bill(s) sent to Make Current Bill.`
+          ? `${pendingOnly.length} bill(s) sent to Bill Not Ready (${skipped} already sent).`
+          : `${pendingOnly.length} bill(s) sent to Bill Not Ready.`
       );
       setSelectedIds([]);
     } catch (err) {
-      toast.error(err?.message || "Failed to send to Make Current Bill.");
+      toast.error(err?.message || "Failed to send to Bill Not Ready.");
     } finally {
       setSubmitting(false);
     }
   };
-
-  const handleDirectMoveToNotReady = () =>
-    runBatchTransition(
-      (bill, today) =>
-        moveBillToNotReady(
-          bill,
-          { notReadyDate: today, remarks: "Sent from Make Current Bill" },
-          userProfile
-        ),
-      `${selectedBills.length} bill(s) sent to Bill Not Ready.`,
-      "Failed to send to Bill Not Ready."
-    );
 
   const handleDirectMoveToProcess = () =>
     runBatchTransition(
@@ -555,14 +550,13 @@ function BillsContent() {
       count: scopedRecords.length,
     },
     {
-      key: "current-bill",
-      label: "Make Current Bill",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_CURRENT).length,
-    },
-    {
       key: "not-ready",
       label: "Bill Not Ready",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_NOT_READY).length,
+      count: scopedRecords.filter(
+        (r) =>
+          r.status === BILL_STATUS.BILL_NOT_READY ||
+          r.status === BILL_STATUS.BILL_CURRENT
+      ).length,
     },
     {
       key: "process",
@@ -692,8 +686,6 @@ function BillsContent() {
                       ? formatMonthLabel(effectiveReport26Month)
                       : "All Months"
                   })`
-                : activeTab === "current-bill"
-                ? "No tenders in Make Current Bill"
                 : activeTab === "not-ready"
                 ? "No tenders in Bill Not Ready"
                 : activeTab === "process"
@@ -709,10 +701,8 @@ function BillsContent() {
             description={
               activeTab === "all"
                 ? `Select another month from the Particular dropdown above or send tenders from Tender Run.`
-                : activeTab === "current-bill"
-                ? "Select tenders in 26 Report All Month and click Send to Current Bill & Attendence."
                 : activeTab === "not-ready"
-                ? "Select tenders in Make Current Bill and click Send to Bill Not Ready."
+                ? "Select tenders in 26 Report All Month and click Send to Current Bill & Attendence."
                 : activeTab === "process"
                 ? "Select tenders in Bill Not Ready and click Send to Bill Process."
                 : activeTab === "hold"
@@ -736,6 +726,7 @@ function BillsContent() {
               setPage(1);
             }}
             billReportMap={billReportMap}
+            tenderMap={tenderMap}
             userProfile={userProfile}
             onOpenReport={(b, sheetId) => setReportBill({ bill: b, sheetId })}
             onOpenLedger={(b) => setLedgerBill(b)}
@@ -748,13 +739,8 @@ function BillsContent() {
                 <thead>
                   <tr className="ledger-num-row">
                     <th className="w-10">
-                      {(() => {
-                        const selectableRows =
-                          activeTab === "all"
-                            ? paginated.filter(
-                                (r) => r.status === BILL_STATUS.BILL_PENDING
-                              )
-                            : paginated;
+                      {activeTab !== "all" && (() => {
+                        const selectableRows = paginated;
                         return (
                           <input
                             type="checkbox"
@@ -807,7 +793,7 @@ function BillsContent() {
                     <th>Tender No.</th>
                     <th>Billing Month</th>
                     <th>Firm / Partner</th>
-                    <th>Department</th>
+                    <th>Location, Dept &amp; Work Type</th>
                     <th>End Date</th>
                     <th className="text-right">Tender Value</th>
                     <th className="text-right">Bill Amount</th>
@@ -835,7 +821,8 @@ function BillsContent() {
                     <td colSpan={2} className="text-center">-</td>
                   </tr>
                   {paginated.map((b, idx) => {
-                    const endDate = b.tenderEndDate || tenderMap[b.tenderId]?.tenderEndDate || "";
+                    const linkedTender = tenderMap[b.tenderId] || null;
+                    const endDate = b.tenderEndDate || linkedTender?.tenderEndDate || "";
                     const daysLeft = getDaysRemaining(endDate);
                     const isOverdue =
                       b.status !== BILL_STATUS.BILL_RECEIVED &&
@@ -902,7 +889,17 @@ function BillsContent() {
                           {b.partnerName || "Direct"}
                         </div>
                       </td>
-                      <td className="text-slate-700">{b.departmentName}</td>
+                      <td>
+                        <div className="font-semibold text-slate-900">
+                          {b.departmentName || linkedTender?.departmentName || "-"}
+                        </div>
+                        <div className="text-[11px] text-[#0b6e4f] font-medium">
+                          {b.workTypeName || linkedTender?.workTypeName || "-"}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Loc: {b.location || linkedTender?.location || "-"}
+                        </div>
+                      </td>
                       <td className="whitespace-nowrap">
                         <div className={isOverdue ? "font-semibold text-rose-700" : "text-slate-700"}>
                           {formatDate(endDate)}
@@ -1013,21 +1010,6 @@ function BillsContent() {
               >
                 <span>
                   SEND TO CURRENT BILL &amp; ATTENDENCE{" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-
-            {activeTab === "current-bill" && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleDirectMoveToNotReady}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO BILL NOT READY{" "}
                   {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
                 </span>
                 <ArrowRight className="h-4 w-4" />
