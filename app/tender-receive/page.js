@@ -498,86 +498,82 @@ function TenderReceiveContent() {
   return (
     <DashboardShell>
       <div className="space-y-3">
-        {/* Compact Single-Row Run / Hold / End Summary Strip */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {/* Ultra-Compact Single-Bar Summary Strip */}
+        <div className="bg-white border border-slate-200 rounded-xl p-1.5 shadow-2xs grid grid-cols-2 lg:grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => setTab("run")}
-            className={`text-left rounded-lg border px-2.5 py-1.5 transition-all cursor-pointer ${
+            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-emerald-600 px-2.5 py-1 text-left transition-colors cursor-pointer ${
               activeTab === "run"
-                ? "bg-emerald-50 border-[#0b6e4f] ring-1 ring-[#0b6e4f]/30"
-                : "bg-white border-emerald-200 hover:bg-emerald-50/40"
+                ? "bg-emerald-50/90 text-[#063b2b]"
+                : "bg-slate-50/70 hover:bg-emerald-50/50 text-slate-800"
             }`}
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-[#065f46]">
-                1. Run ({stageSummary.run.count})
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-[#063b2b]">
-                {stageSummary.run.bills} Bills
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#065f46]">
+                <span>Run ({stageSummary.run.count})</span>
+                <span className="text-slate-400">•</span>
+                <span>{stageSummary.run.bills}B</span>
+              </div>
+              <div className="text-[11px] font-extrabold text-[#063b2b] truncate">
+                1M: {formatCurrency(stageSummary.run.oneMonthTotal)}
+              </div>
             </div>
-            <p className="text-xs font-extrabold text-[#063b2b] mt-0.5 truncate">
-              1M: {formatCurrency(stageSummary.run.oneMonthTotal)}
-            </p>
           </button>
 
           <button
             type="button"
             onClick={() => setTab("hold")}
-            className={`text-left rounded-lg border px-2.5 py-1.5 transition-all cursor-pointer ${
+            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-amber-500 px-2.5 py-1 text-left transition-colors cursor-pointer ${
               activeTab === "hold"
-                ? "bg-amber-50 border-amber-600 ring-1 ring-amber-500/30"
-                : "bg-white border-amber-200 hover:bg-amber-50/40"
+                ? "bg-amber-50/90 text-amber-950"
+                : "bg-slate-50/70 hover:bg-amber-50/50 text-slate-800"
             }`}
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-amber-900">
-                2. Hold ({stageSummary.hold.count})
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900">
-                {stageSummary.hold.bills} Bills
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                <span>Hold ({stageSummary.hold.count})</span>
+                <span className="text-slate-400">•</span>
+                <span>{stageSummary.hold.bills}B</span>
+              </div>
+              <div className="text-[11px] font-extrabold text-amber-900 truncate">
+                1M: {formatCurrency(stageSummary.hold.oneMonthTotal)}
+              </div>
             </div>
-            <p className="text-xs font-extrabold text-amber-800 mt-0.5 truncate">
-              1M: {formatCurrency(stageSummary.hold.oneMonthTotal)}
-            </p>
           </button>
 
           <button
             type="button"
             onClick={() => setTab("end")}
-            className={`text-left rounded-lg border px-2.5 py-1.5 transition-all cursor-pointer ${
+            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-rose-500 px-2.5 py-1 text-left transition-colors cursor-pointer ${
               activeTab === "end"
-                ? "bg-rose-50 border-rose-600 ring-1 ring-rose-500/30"
-                : "bg-white border-rose-200 hover:bg-rose-50/40"
+                ? "bg-rose-50/90 text-rose-950"
+                : "bg-slate-50/70 hover:bg-rose-50/50 text-slate-800"
             }`}
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-rose-900">
-                3. End ({stageSummary.end.count})
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-900">
-                {stageSummary.end.bills} Bills
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-rose-800">
+                <span>End ({stageSummary.end.count})</span>
+                <span className="text-slate-400">•</span>
+                <span>{stageSummary.end.bills}B</span>
+              </div>
+              <div className="text-[11px] font-extrabold text-rose-900 truncate">
+                1M: {formatCurrency(stageSummary.end.oneMonthTotal)}
+              </div>
             </div>
-            <p className="text-xs font-extrabold text-rose-800 mt-0.5 truncate">
-              1M: {formatCurrency(stageSummary.end.oneMonthTotal)}
-            </p>
           </button>
 
-          <div className="rounded-lg border border-[#043929] bg-gradient-to-r from-[#043929] to-[#0b6e4f] text-white px-2.5 py-1.5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-200 truncate">
-                Total ({stageSummary.total.count})
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white/15 text-white">
-                {stageSummary.total.bills} Bills
-              </span>
+          <div className="flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-amber-400 bg-[#043929] text-white px-2.5 py-1">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-200">
+                <span>Total ({stageSummary.total.count})</span>
+                <span className="text-emerald-400/60">•</span>
+                <span>{stageSummary.total.bills}B</span>
+              </div>
+              <div className="text-[11px] font-extrabold text-amber-200 truncate">
+                1M: {formatCurrency(stageSummary.total.oneMonthTotal)}
+              </div>
             </div>
-            <p className="text-xs font-extrabold text-amber-200 mt-0.5 truncate">
-              1M Total: {formatCurrency(stageSummary.total.oneMonthTotal)}
-            </p>
           </div>
         </div>
 

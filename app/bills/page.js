@@ -215,7 +215,15 @@ function BillsContent() {
         }
         return true;
       })
-      .sort((a, b) => (b.billingMonth || "").localeCompare(a.billingMonth || ""));
+      .sort((a, b) => {
+        const monthCmp = (b.billingMonth || "").localeCompare(a.billingMonth || "");
+        if (monthCmp !== 0) return monthCmp;
+        return String(b.tenderUniqueId || "").localeCompare(
+          String(a.tenderUniqueId || ""),
+          undefined,
+          { numeric: true, sensitivity: "base" }
+        );
+      });
   }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search]);
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
