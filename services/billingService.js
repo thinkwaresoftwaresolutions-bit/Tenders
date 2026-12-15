@@ -136,6 +136,7 @@ export async function moveTenderToBilling(
     workTypeName: tender.workTypeName || "",
     location: tender.location || "",
     tenderValue: Number(tender.tenderValue || 0),
+    tenderDate: tender.tenderDate || "",
     tenderStartDate: tender.tenderStartDate || "",
     tenderEndDate: tender.tenderEndDate || "",
     billingMonth,

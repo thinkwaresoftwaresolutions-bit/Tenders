@@ -20,6 +20,7 @@ import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { recordMatchesPartner } from "@/services/partnerService";
 import { formatMonthLabel, getCurrentMonthKey, getTodayISO } from "@/utils/formatters";
+import { getOverBillDateEntries } from "@/utils/billDateUtils";
 
 const CONTEXT_STORAGE_KEY = "tf_selected_hub_context";
 const HUB_EVENT = "tf_hub_context_change";
@@ -113,6 +114,7 @@ function getActiveSection(pathname, tab = "") {
   if (pathname.startsWith("/tender-not-receive") || pathname.startsWith("/emd")) {
     return "tender-not-award";
   }
+  if (pathname.startsWith("/over-bill-date")) return "over-bill-date";
   if (pathname.startsWith("/overdue-tenders")) return "overdue";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/dashboard")) return "dashboard";
@@ -152,6 +154,7 @@ function getPageTitle(pathname, tab) {
     }
     return "26 REPORT ALL MONTH";
   }
+  if (pathname.startsWith("/over-bill-date")) return "1. TENDER OVER BILL DATE";
   if (pathname.startsWith("/overdue-tenders")) return "1. 100% END TENDER";
   if (pathname.startsWith("/emd")) {
     if (tab === "receive") return "3. EMD RECEIVE";
@@ -235,6 +238,11 @@ export function PageContextBar() {
 
     const overdueCount = scopedTenders.filter(
       (t) => t.status === TENDER_STATUS.TENDER_FINAL_END
+    ).length;
+    const overBillDateCount = getOverBillDateEntries(
+      scopedTenders,
+      scopedBills,
+      today
     ).length;
 
     const countStatus = (st) => {
@@ -329,6 +337,11 @@ export function PageContextBar() {
         section: "bill-not-ready",
         label: `BILL RECEIVE (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_RECEIVED).length})`,
         href: "/bills?tab=received",
+      },
+      {
+        section: "over-bill-date",
+        label: `TENDER OVER BILL DATE (${overBillDateCount})`,
+        href: "/over-bill-date",
       },
       {
         section: "overdue",

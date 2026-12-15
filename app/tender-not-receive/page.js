@@ -72,7 +72,9 @@ export default function TenderNotReceivePage() {
         (t.uniqueId || "").toLowerCase().includes(q) ||
         (t.tenderNumber || "").toLowerCase().includes(q) ||
         (t.firmName || "").toLowerCase().includes(q) ||
-        (t.departmentName || "").toLowerCase().includes(q)
+        (t.departmentName || "").toLowerCase().includes(q) ||
+        (t.workTypeName || "").toLowerCase().includes(q) ||
+        (t.location || "").toLowerCase().includes(q)
       );
     });
   }, [tenders, search, hubContext]);
@@ -139,7 +141,7 @@ export default function TenderNotReceivePage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search Unique ID, Tender No, Firm, Dept..."
+              placeholder="Search Unique ID, Tender No, Firm, Dept, Location..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>

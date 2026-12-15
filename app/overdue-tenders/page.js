@@ -136,7 +136,8 @@ export default function OverdueTendersPage() {
         (item.uniqueId || "").toLowerCase().includes(q) ||
         (item.tenderNumber || "").toLowerCase().includes(q) ||
         (item.firmName || "").toLowerCase().includes(q) ||
-        (item.departmentName || "").toLowerCase().includes(q)
+        (item.departmentName || "").toLowerCase().includes(q) ||
+        (item.location || "").toLowerCase().includes(q)
       );
     });
   }, [overdueEntries, search, hubContext]);
@@ -160,7 +161,7 @@ export default function OverdueTendersPage() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search Unique ID, Tender No, Firm, Dept..."
+              placeholder="Search Unique ID, Tender No, Firm, Dept, Location..."
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>

@@ -114,6 +114,10 @@ function EmdContent() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const locMap = {};
+    tenders.forEach((t) => {
+      locMap[t.id] = t.location || "";
+    });
     return emdRecords.filter((e) => {
       if (!matchesHubContext(e, hubContext)) return false;
       if (activeTab === "send") {
@@ -121,18 +125,21 @@ function EmdContent() {
       } else {
         if (e.status !== EMD_STATUS.EMD_RECEIVED) return false;
       }
+      const loc = (e.location || locMap[e.tenderId] || "").toLowerCase();
       if (
         q &&
         !(e.tenderUniqueId || "").toLowerCase().includes(q) &&
         !(e.tenderNumber || "").toLowerCase().includes(q) &&
         !(e.firmName || "").toLowerCase().includes(q) &&
+        !(e.departmentName || "").toLowerCase().includes(q) &&
+        !loc.includes(q) &&
         !(e.applicationRefNumber || "").toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [emdRecords, activeTab, search, hubContext]);
+  }, [emdRecords, tenders, activeTab, search, hubContext]);
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
@@ -270,7 +277,7 @@ function EmdContent() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search Tender ID, Tender No, Firm, Ref No..."
+              placeholder="Search Tender ID, Tender No, Firm, Location, Ref No..."
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
             />
           </div>

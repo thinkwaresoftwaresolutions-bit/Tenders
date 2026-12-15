@@ -59,6 +59,7 @@ import {
   getDaysRemaining,
   getTodayISO,
 } from "@/utils/formatters";
+import { evaluateBillDateStatus } from "@/utils/billDateUtils";
 
 function BillsContent() {
   const { userProfile } = useAuth();
@@ -619,7 +620,7 @@ function BillsContent() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search Tender ID, Bill No, Month, Firm..."
+                placeholder="Search Tender ID, Bill No, Month, Firm, Location..."
                 className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
               />
             </div>
@@ -909,6 +910,26 @@ function BillsContent() {
                             Overdue {Math.abs(daysLeft)}d
                           </span>
                         )}
+                        {(() => {
+                          const bd = b.tenderDate || linkedTender?.tenderDate || "";
+                          if (!bd) return null;
+                          const info = evaluateBillDateStatus(b.billingMonth, bd, getTodayISO());
+                          const isFinished =
+                            b.status === BILL_STATUS.BILL_SENT ||
+                            b.status === BILL_STATUS.BILL_RECEIVED;
+                          return (
+                            <div className="mt-1 space-y-0.5">
+                              <div className="text-[10px] font-semibold text-indigo-700">
+                                Bill Date: {bd}
+                              </div>
+                              {info?.isOverdue && !isFinished && (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                  Over Bill Date ({info.daysOverdue}d)
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="text-right font-semibold whitespace-nowrap">
                         {formatCurrency(b.tenderValue)}

@@ -274,7 +274,10 @@ function TenderReceiveContent() {
         (t.uniqueId || "").toLowerCase().includes(q) ||
         (t.tenderNumber || "").toLowerCase().includes(q) ||
         (t.firmName || "").toLowerCase().includes(q) ||
-        (t.departmentName || "").toLowerCase().includes(q)
+        (t.departmentName || "").toLowerCase().includes(q) ||
+        (t.workTypeName || "").toLowerCase().includes(q) ||
+        (t.location || "").toLowerCase().includes(q) ||
+        (t.tenderDate || "").toLowerCase().includes(q)
       );
     });
   }, [scopedByContext, activeTab, isRunTender, isHoldTender, search]);
@@ -608,7 +611,7 @@ function TenderReceiveContent() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search Unique ID, Tender No, Firm, Dept..."
+                placeholder="Search Unique ID, Tender No, Firm, Dept, Location..."
                 className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
               />
             </div>
@@ -922,6 +925,12 @@ function TenderReceiveContent() {
                           )}
                         </td>
                         <td className="whitespace-nowrap">
+                          {t.tenderDate && (
+                            <div className="text-[11px] text-indigo-800 font-semibold">
+                              <span className="font-semibold text-indigo-600">BILL DATE:</span>{" "}
+                              {t.tenderDate}
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-700">
                             <span className="font-semibold text-slate-500">START:</span>{" "}
                             {formatDate(t.tenderStartDate)}

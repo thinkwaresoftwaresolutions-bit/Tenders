@@ -19,6 +19,7 @@ import {
   ArrowRight,
   User,
   Check,
+  AlertTriangle,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -62,6 +63,13 @@ export default function TenderHubPage() {
         label: "MAKE CURRENT BILL",
         href: "/bills?tab=not-ready",
         icon: FileText,
+        roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
+      },
+      {
+        id: "over-bill-date",
+        label: "TENDER OVER BILL DATE",
+        href: "/over-bill-date",
+        icon: AlertTriangle,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
       },
       {

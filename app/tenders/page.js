@@ -217,6 +217,12 @@ function TenderDetailContent() {
                     )}
                   </div>
                 )}
+                {tender.tenderDate && (
+                  <div>
+                    <dt className="text-slate-500">Bill Date</dt>
+                    <dd className="font-semibold text-indigo-700 mt-0.5">{tender.tenderDate}</dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-slate-500">Start Date</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDate(tender.tenderStartDate)}</dd>

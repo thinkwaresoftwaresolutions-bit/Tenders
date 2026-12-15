@@ -100,7 +100,10 @@ export default function TenderSearchPage() {
       if (
         q &&
         !(t.uniqueId || "").toLowerCase().includes(q) &&
-        !(t.tenderNumber || "").toLowerCase().includes(q)
+        !(t.tenderNumber || "").toLowerCase().includes(q) &&
+        !(t.location || "").toLowerCase().includes(q) &&
+        !(t.firmName || "").toLowerCase().includes(q) &&
+        !(t.departmentName || "").toLowerCase().includes(q)
       ) {
         return false;
       }

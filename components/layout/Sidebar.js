@@ -36,6 +36,7 @@ export function Sidebar({
     (pathname === "/tender" ||
       pathname.startsWith("/tender") ||
       pathname.startsWith("/bills") ||
+      pathname.startsWith("/over-bill-date") ||
       pathname.startsWith("/overdue-tenders") ||
       pathname.startsWith("/emd") ||
       pathname.startsWith("/masters") ||
