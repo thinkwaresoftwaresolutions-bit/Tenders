@@ -20,6 +20,7 @@ import {
   User,
   Check,
   AlertTriangle,
+  Phone,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -86,6 +87,13 @@ export default function TenderHubPage() {
         label: "100% END TENDER",
         href: "/overdue-tenders",
         icon: Clock,
+        roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
+      },
+      {
+        id: "staff-phones",
+        label: "STAFFS PHONE NUMBER",
+        href: "/staff-phones",
+        icon: Phone,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
       },
     ],

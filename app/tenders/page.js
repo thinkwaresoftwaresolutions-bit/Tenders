@@ -219,13 +219,13 @@ function TenderDetailContent() {
                 )}
                 {tender.tenderDate && (
                   <div>
-                    <dt className="text-slate-500">Bill Date</dt>
+                    <dt className="text-slate-500">Bill Send</dt>
                     <dd className="font-semibold text-indigo-700 mt-0.5">{tender.tenderDate}</dd>
                   </div>
                 )}
                 {tender.billReceiveDate && (
                   <div>
-                    <dt className="text-slate-500">Bill Receive Date</dt>
+                    <dt className="text-slate-500">Cheque Receive Date</dt>
                     <dd className="font-semibold text-purple-700 mt-0.5">{tender.billReceiveDate}</dd>
                   </div>
                 )}
@@ -353,8 +353,8 @@ function TenderDetailContent() {
                     {[
                       { label: "Department Head", name: tender.deptHeadName, mob: tender.deptHeadMobile },
                       { label: "Tender Head", name: tender.tenderHeadName, mob: tender.tenderHeadMobile },
+                      { label: "Bill Head", name: tender.companySupervisorName, mob: tender.companySupervisorMobile },
                       { label: "Field Work Head", name: tender.fieldWorkHeadName, mob: tender.fieldWorkHeadMobile },
-                      { label: "Company Supervisor", name: tender.companySupervisorName, mob: tender.companySupervisorMobile },
                     ]
                       .filter((h) => h.name || h.mob)
                       .map((h) => (

@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { Modal } from "@/components/common/Modal";
+import { DayRangeInput } from "@/components/forms/DayRangeInput";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import {
@@ -31,6 +32,10 @@ import {
   isValidOptionalPhone,
   sanitizePhoneInput,
 } from "@/utils/formatters";
+import {
+  splitDayRangeInputs,
+  combineDayRangeInputs,
+} from "@/utils/billDateUtils";
 
 const HEAD_FIELDS = [
   {
@@ -46,16 +51,16 @@ const HEAD_FIELDS = [
     cardClass: "border-indigo-200 bg-indigo-50/40",
   },
   {
+    label: "Bill Head",
+    nameKey: "companySupervisorName",
+    mobKey: "companySupervisorMobile",
+    cardClass: "border-rose-200 bg-rose-50/40",
+  },
+  {
     label: "Field Work Head",
     nameKey: "fieldWorkHeadName",
     mobKey: "fieldWorkHeadMobile",
     cardClass: "border-amber-200 bg-amber-50/40",
-  },
-  {
-    label: "Company Supervisor",
-    nameKey: "companySupervisorName",
-    mobKey: "companySupervisorMobile",
-    cardClass: "border-rose-200 bg-rose-50/40",
   },
 ];
 
@@ -83,8 +88,10 @@ function AdminTenderEditModalInner({
     emdAmount: tender?.emdAmount ?? "",
     securityDepositAmount: tender?.securityDepositAmount ?? "",
     status: tender?.status || TENDER_STATUS.TENDER_SEARCH,
-    tenderDate: tender?.tenderDate || "",
-    billReceiveDate: tender?.billReceiveDate || "",
+    billSendStart: splitDayRangeInputs(tender?.tenderDate).start,
+    billSendEnd: splitDayRangeInputs(tender?.tenderDate).end,
+    chequeReceiveStart: splitDayRangeInputs(tender?.billReceiveDate).start,
+    chequeReceiveEnd: splitDayRangeInputs(tender?.billReceiveDate).end,
     resultDate: tender?.resultDate || "",
     tenderStartDate: tender?.tenderStartDate || "",
     tenderEndDate: tender?.tenderEndDate || "",
@@ -302,6 +309,25 @@ function AdminTenderEditModalInner({
       }
     }
 
+    const billSendCombined = combineDayRangeInputs(
+      form.billSendStart,
+      form.billSendEnd
+    );
+    if (!billSendCombined.empty && !billSendCombined.valid) {
+      toast.error("Bill Send Start aur End Date 1 se 31 ke beech valid number hone chahiye.");
+      return;
+    }
+    const chequeCombined = combineDayRangeInputs(
+      form.chequeReceiveStart,
+      form.chequeReceiveEnd
+    );
+    if (!chequeCombined.empty && !chequeCombined.valid) {
+      toast.error(
+        "Cheque Receive Date Start aur End Date 1 se 31 ke beech valid number hone chahiye."
+      );
+      return;
+    }
+
     const firmObj = firms.find((f) => f.id === form.firmId);
     const deptObj = departments.find((d) => d.id === form.departmentId);
     const wtObj = workTypes.find((w) => w.id === form.workTypeId);
@@ -320,6 +346,8 @@ function AdminTenderEditModalInner({
         tender,
         {
           ...form,
+          tenderDate: billSendCombined.valid ? billSendCombined.value : "",
+          billReceiveDate: chequeCombined.valid ? chequeCombined.value : "",
           firmName: firmObj?.firmName || tender?.firmName || "",
           partnerId: selectedPartners[0]?.id || "",
           partnerName: selectedPartners.map((p) => p.partnerName).join(", "),
@@ -689,35 +717,39 @@ function AdminTenderEditModalInner({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-indigo-900 mb-1">
-                Bill Date
-              </label>
-              <input
-                type="text"
-                value={form.tenderDate}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, tenderDate: e.target.value }))
-                }
-                placeholder="e.g. 25-7"
-                className="w-full px-2.5 py-2 text-xs font-semibold border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
-              />
-            </div>
+            <DayRangeInput
+              label="Bill Send"
+              startValue={form.billSendStart}
+              endValue={form.billSendEnd}
+              onStartChange={(val) =>
+                setForm((p) => ({ ...p, billSendStart: val }))
+              }
+              onEndChange={(val) =>
+                setForm((p) => ({ ...p, billSendEnd: val }))
+              }
+              startPlaceholder="25"
+              endPlaceholder="7"
+              labelClass="text-[11px] font-semibold text-indigo-900"
+              borderClass="border-indigo-300 focus:border-indigo-600"
+              inputTextClass="text-xs"
+            />
 
-            <div>
-              <label className="block text-[11px] font-semibold text-purple-900 mb-1">
-                Bill Receive Date
-              </label>
-              <input
-                type="text"
-                value={form.billReceiveDate}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, billReceiveDate: e.target.value }))
-                }
-                placeholder="e.g. 11-20"
-                className="w-full px-2.5 py-2 text-xs font-semibold border border-purple-300 rounded-lg bg-white focus:outline-none focus:border-purple-600"
-              />
-            </div>
+            <DayRangeInput
+              label="Cheque Receive Date"
+              startValue={form.chequeReceiveStart}
+              endValue={form.chequeReceiveEnd}
+              onStartChange={(val) =>
+                setForm((p) => ({ ...p, chequeReceiveStart: val }))
+              }
+              onEndChange={(val) =>
+                setForm((p) => ({ ...p, chequeReceiveEnd: val }))
+              }
+              startPlaceholder="11"
+              endPlaceholder="20"
+              labelClass="text-[11px] font-semibold text-purple-900"
+              borderClass="border-purple-300 focus:border-purple-600"
+              inputTextClass="text-xs"
+            />
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -896,11 +928,11 @@ function AdminTenderEditModalInner({
           </div>
         </div>
 
-        {/* Section 4: Key Contact Heads & Run Document */}
+        {/* Section 4: Department Staff Mobile Number & Run Document */}
         <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-700">
             <Users className="h-3.5 w-3.5 text-[#0b6e4f]" />
-            <span>4. Key Contact Heads &amp; Run Document</span>
+            <span>4. Department Staff Mobile Number &amp; Run Document</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {HEAD_FIELDS.map((field) => (

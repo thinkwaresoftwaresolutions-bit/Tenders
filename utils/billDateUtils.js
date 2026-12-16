@@ -89,6 +89,41 @@ export function parseBillDateSpec(rawValue) {
   return null;
 }
 
+export function splitDayRangeInputs(rawValue) {
+  const spec = parseBillDateSpec(rawValue);
+  if (spec?.mode === "DAY_RANGE") {
+    return {
+      start: String(spec.startDay),
+      end: String(spec.endDay),
+    };
+  }
+  return { start: "", end: "" };
+}
+
+export function combineDayRangeInputs(startRaw, endRaw) {
+  const sStr = String(startRaw ?? "").trim();
+  const eStr = String(endRaw ?? "").trim();
+  if (!sStr && !eStr) {
+    return { empty: true, valid: false, value: "" };
+  }
+  if (!sStr || !eStr) {
+    return { empty: false, valid: false, value: "" };
+  }
+  const s = Number(sStr);
+  const e = Number(eStr);
+  if (
+    !Number.isInteger(s) ||
+    !Number.isInteger(e) ||
+    s < 1 ||
+    s > 31 ||
+    e < 1 ||
+    e > 31
+  ) {
+    return { empty: false, valid: false, value: "" };
+  }
+  return { empty: false, valid: true, value: `${s}-${e}` };
+}
+
 /**
  * Compute concrete YYYY-MM-DD start and end dates for a given YYYY-MM billing month.
  */

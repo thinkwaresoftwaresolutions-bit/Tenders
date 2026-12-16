@@ -276,6 +276,41 @@ export async function updateTender(tender, data, file, user) {
   });
 }
 
+export async function updateTenderStaffContacts(tender, contacts = {}, user) {
+  if (!tender?.id) throw new Error("Invalid tender.");
+  const updates = {
+    deptHeadName: String(contacts.deptHeadName || "").trim(),
+    deptHeadMobile: String(contacts.deptHeadMobile || "").trim(),
+    tenderHeadName: String(contacts.tenderHeadName || "").trim(),
+    tenderHeadMobile: String(contacts.tenderHeadMobile || "").trim(),
+    fieldWorkHeadName: String(contacts.fieldWorkHeadName || "").trim(),
+    fieldWorkHeadMobile: String(contacts.fieldWorkHeadMobile || "").trim(),
+    companySupervisorName: String(contacts.companySupervisorName || "").trim(),
+    companySupervisorMobile: String(contacts.companySupervisorMobile || "").trim(),
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    updateLocalDoc(COLLECTION, tender.id, updates);
+  } else {
+    await updateDoc(doc(db, COLLECTION, tender.id), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await logActivity({
+    tenderId: tender.id,
+    tenderUniqueId: tender.uniqueId,
+    tenderNumber: tender.tenderNumber,
+    previousStatus: tender.status,
+    newStatus: tender.status,
+    actionName: "Staff Phone Numbers Updated",
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: "Updated Department Head, Tender Head, Field Work Head & Bill Head contacts",
+  });
+}
+
 export async function adminUpdateTenderFull(
   tender,
   data,

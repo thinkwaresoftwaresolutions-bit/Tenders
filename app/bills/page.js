@@ -1044,12 +1044,12 @@ function BillsContent() {
                             <div className="mt-1 space-y-0.5">
                               {bd && (
                                 <div className="text-[10px] font-semibold text-indigo-700">
-                                  Bill Date: {bd}
+                                  Bill Send: {bd}
                                 </div>
                               )}
                               {brd && (
                                 <div className="text-[10px] font-semibold text-purple-700">
-                                  Bill Receive: {brd}
+                                  Cheque Receive: {brd}
                                 </div>
                               )}
                               {info?.isOverdue && !isFinished && (

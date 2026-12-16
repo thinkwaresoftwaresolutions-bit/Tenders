@@ -100,7 +100,7 @@ export async function moveTenderToBilling(
   const cleanBillDate = String(tender.tenderDate || "").trim();
   if (!cleanBillDate || !parseBillDateSpec(cleanBillDate)) {
     throw new Error(
-      `Tender ${tender.uniqueId || tender.tenderNumber || ""} me valid Bill Date (jaise 25-7 ya 25-30) hona mandatory hai. Bina Bill Date ke 26 Report me nahi bhej sakte.`
+      `Tender ${tender.uniqueId || tender.tenderNumber || ""} me valid Bill Send (jaise 25-7 ya 25-30) hona mandatory hai. Bina Bill Send ke 26 Report me nahi bhej sakte.`
     );
   }
 

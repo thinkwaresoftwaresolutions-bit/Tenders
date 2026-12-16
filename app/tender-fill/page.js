@@ -23,6 +23,7 @@ import {
   matchesHubContext,
 } from "@/components/layout/PageContextBar";
 import { Modal } from "@/components/common/Modal";
+import { DayRangeInput } from "@/components/forms/DayRangeInput";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Pagination, resolvePageSize } from "@/components/common/Pagination";
@@ -50,7 +51,11 @@ import {
   sanitizePhoneInput,
   isValidOptionalPhone,
 } from "@/utils/formatters";
-import { parseBillDateSpec } from "@/utils/billDateUtils";
+import {
+  parseBillDateSpec,
+  splitDayRangeInputs,
+  combineDayRangeInputs,
+} from "@/utils/billDateUtils";
 
 const INITIAL_RUN_DETAILS = {
   tntInformation: "",
@@ -86,20 +91,20 @@ const RUN_HEAD_FIELDS = [
     dotClass: "bg-indigo-600",
   },
   {
+    label: "Bill Head",
+    nameKey: "companySupervisorName",
+    mobKey: "companySupervisorMobile",
+    cardClass: "border-rose-200 bg-gradient-to-br from-rose-50/80 to-white",
+    headerClass: "text-rose-800 border-rose-200",
+    dotClass: "bg-rose-600",
+  },
+  {
     label: "Field Work Head",
     nameKey: "fieldWorkHeadName",
     mobKey: "fieldWorkHeadMobile",
     cardClass: "border-amber-200 bg-gradient-to-br from-amber-50/80 to-white",
     headerClass: "text-amber-800 border-amber-200",
     dotClass: "bg-amber-600",
-  },
-  {
-    label: "Company Supervisor",
-    nameKey: "companySupervisorName",
-    mobKey: "companySupervisorMobile",
-    cardClass: "border-rose-200 bg-gradient-to-br from-rose-50/80 to-white",
-    headerClass: "text-rose-800 border-rose-200",
-    dotClass: "bg-rose-600",
   },
 ];
 
@@ -131,8 +136,10 @@ export default function TenderFillPage() {
   // Result Confirmation Modal ('WIN' | 'LOST' | null)
   const [resultModal, setResultModal] = useState({ type: null, tenders: [] });
   const [resultDate, setResultDate] = useState(getTodayISO());
-  const [tenderDate, setTenderDate] = useState("");
-  const [billReceiveDate, setBillReceiveDate] = useState("");
+  const [billSendStart, setBillSendStart] = useState("");
+  const [billSendEnd, setBillSendEnd] = useState("");
+  const [chequeReceiveStart, setChequeReceiveStart] = useState("");
+  const [chequeReceiveEnd, setChequeReceiveEnd] = useState("");
   const [tenderStartDate, setTenderStartDate] = useState(getTodayISO());
   const [tenderEndDate, setTenderEndDate] = useState("");
   const [holdDays, setHoldDays] = useState("");
@@ -218,8 +225,12 @@ export default function TenderFillPage() {
         : Math.max(0, Number((100 - firmPct).toFixed(2)));
     setResultModal({ type, tenders: list });
     setResultDate(getTodayISO());
-    setTenderDate(first?.tenderDate || "");
-    setBillReceiveDate(first?.billReceiveDate || "");
+    const billSendRange = splitDayRangeInputs(first?.tenderDate);
+    setBillSendStart(billSendRange.start);
+    setBillSendEnd(billSendRange.end);
+    const chequeRange = splitDayRangeInputs(first?.billReceiveDate);
+    setChequeReceiveStart(chequeRange.start);
+    setChequeReceiveEnd(chequeRange.end);
     setTenderStartDate(first?.tenderStartDate || getTodayISO());
     setTenderEndDate(first?.tenderEndDate || "");
     setHoldDays(
@@ -317,13 +328,25 @@ export default function TenderFillPage() {
       toast.error("Result date is required.");
       return;
     }
+    const billSendCombined = combineDayRangeInputs(billSendStart, billSendEnd);
+    const chequeReceiveCombined = combineDayRangeInputs(
+      chequeReceiveStart,
+      chequeReceiveEnd
+    );
     if (type === "WIN") {
-      if (!tenderDate.trim() || !parseBillDateSpec(tenderDate)) {
-        toast.error("Valid Bill Date (jaise 25-7 ya 25-30) dalna mandatory hai.");
+      if (!billSendCombined.valid || !parseBillDateSpec(billSendCombined.value)) {
+        toast.error(
+          "Valid Bill Send Start aur End Date (1 se 31, jaise 25 aur 7) dalna mandatory hai."
+        );
         return;
       }
-      if (!billReceiveDate.trim() || !parseBillDateSpec(billReceiveDate)) {
-        toast.error("Valid Bill Receive Date (jaise 11-20) dalna mandatory hai.");
+      if (
+        !chequeReceiveCombined.valid ||
+        !parseBillDateSpec(chequeReceiveCombined.value)
+      ) {
+        toast.error(
+          "Valid Cheque Receive Start aur End Date (1 se 31, jaise 11 aur 20) dalna mandatory hai."
+        );
         return;
       }
       if (!tenderStartDate || !tenderEndDate) {
@@ -384,8 +407,8 @@ export default function TenderFillPage() {
             tender,
             {
               resultDate: resultDate || getTodayISO(),
-              tenderDate: tenderDate.trim(),
-              billReceiveDate: billReceiveDate.trim(),
+              tenderDate: billSendCombined.value,
+              billReceiveDate: chequeReceiveCombined.value,
               tenderStartDate,
               tenderEndDate,
               holdDays: holdDays !== "" ? Number(holdDays) : null,
@@ -908,32 +931,30 @@ export default function TenderFillPage() {
                   <span>Schedule &amp; Billing Split</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-indigo-950 mb-1">
-                      Bill Date <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={tenderDate}
-                      onChange={(e) => setTenderDate(e.target.value)}
-                      placeholder="e.g. 25-7"
-                      className="w-full px-3 py-2 text-sm font-semibold border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-purple-950 mb-1">
-                      Bill Receive Date <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={billReceiveDate}
-                      onChange={(e) => setBillReceiveDate(e.target.value)}
-                      placeholder="e.g. 11-20"
-                      className="w-full px-3 py-2 text-sm font-semibold border border-purple-300 rounded-lg bg-white focus:outline-none focus:border-purple-600"
-                    />
-                  </div>
+                  <DayRangeInput
+                    label="Bill Send"
+                    required
+                    startValue={billSendStart}
+                    endValue={billSendEnd}
+                    onStartChange={setBillSendStart}
+                    onEndChange={setBillSendEnd}
+                    startPlaceholder="25"
+                    endPlaceholder="7"
+                    labelClass="text-xs font-semibold text-indigo-950"
+                    borderClass="border-indigo-300 focus:border-indigo-600"
+                  />
+                  <DayRangeInput
+                    label="Cheque Receive Date"
+                    required
+                    startValue={chequeReceiveStart}
+                    endValue={chequeReceiveEnd}
+                    onStartChange={setChequeReceiveStart}
+                    onEndChange={setChequeReceiveEnd}
+                    startPlaceholder="11"
+                    endPlaceholder="20"
+                    labelClass="text-xs font-semibold text-purple-950"
+                    borderClass="border-purple-300 focus:border-purple-600"
+                  />
                   <div>
                     <label className="block text-xs font-semibold text-emerald-950 mb-1">
                       Tender Start Date <span className="text-rose-500">*</span>
@@ -1174,7 +1195,7 @@ export default function TenderFillPage() {
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-700">
                   <Users className="h-3.5 w-3.5 text-[#0b6e4f]" />
-                  <span>Key Contact Heads</span>
+                  <span>Department Staff Mobile Number</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {RUN_HEAD_FIELDS.map((field) => (

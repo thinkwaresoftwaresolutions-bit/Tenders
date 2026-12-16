@@ -119,6 +119,7 @@ function getActiveSection(pathname, tab = "") {
   }
   if (pathname.startsWith("/over-bill-date")) return "over-bill-date";
   if (pathname.startsWith("/overdue-tenders")) return "overdue";
+  if (pathname.startsWith("/staff-phones")) return "staff-phones";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/dashboard")) return "dashboard";
   if (pathname.startsWith("/masters")) return "masters";
@@ -159,6 +160,7 @@ function getPageTitle(pathname, tab) {
   }
   if (pathname.startsWith("/over-bill-date")) return "1. TENDER OVER BILL DATE";
   if (pathname.startsWith("/overdue-tenders")) return "1. 100% END TENDER";
+  if (pathname.startsWith("/staff-phones")) return "1. STAFFS PHONE NUMBER";
   if (pathname.startsWith("/emd")) {
     if (tab === "receive") return "3. EMD RECEIVE";
     return "2. EMD APPLICATION SEND DEPT";
@@ -350,6 +352,11 @@ export function PageContextBar() {
         section: "overdue",
         label: `100% END TENDER (${overdueCount})`,
         href: "/overdue-tenders",
+      },
+      {
+        section: "staff-phones",
+        label: `STAFFS PHONE NUMBER (${scopedTenders.length})`,
+        href: "/staff-phones",
       },
       {
         section: "tender-not-award",

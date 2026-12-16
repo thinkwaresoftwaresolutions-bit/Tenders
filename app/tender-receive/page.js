@@ -314,7 +314,7 @@ function TenderReceiveContent() {
       .map((t) => t.uniqueId || t.tenderNumber)
       .join(", ");
     const extra = missing.length > 4 ? ` +${missing.length - 4} more` : "";
-    return `Bina Bill Date ke tender 26 Report me nahi bhej sakte. Pehle Bill Date (jaise 25-7 ya 25-30) set karein: ${preview}${extra}`;
+    return `Bina Bill Send ke tender 26 Report me nahi bhej sakte. Pehle Bill Send (jaise 25-7 ya 25-30) set karein: ${preview}${extra}`;
   };
 
   const handleOpenBillModal = () => {
@@ -937,13 +937,13 @@ function TenderReceiveContent() {
                         <td className="whitespace-nowrap">
                           {t.tenderDate && (
                             <div className="text-[11px] text-indigo-800 font-semibold">
-                              <span className="font-semibold text-indigo-600">BILL DATE:</span>{" "}
+                              <span className="font-semibold text-indigo-600">BILL SEND:</span>{" "}
                               {t.tenderDate}
                             </div>
                           )}
                           {t.billReceiveDate && (
                             <div className="text-[11px] text-purple-800 font-semibold">
-                              <span className="font-semibold text-purple-600">BILL RECEIVE DATE:</span>{" "}
+                              <span className="font-semibold text-purple-600">CHEQUE RECEIVE DATE:</span>{" "}
                               {t.billReceiveDate}
                             </div>
                           )}
