@@ -49,7 +49,7 @@ export default function TenderHubPage() {
       },
       {
         id: "tender-receive",
-        label: "TENDER RUN",
+        label: "TENDER RUN / HOLD / END",
         href: "/tender-receive",
         icon: CheckCircle2,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
