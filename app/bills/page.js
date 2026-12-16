@@ -945,7 +945,7 @@ function BillsContent() {
                   </tr>
                   {paginated.map((b, idx) => {
                     const linkedTender = tenderMap[b.tenderId] || null;
-                    const endDate = b.tenderEndDate || linkedTender?.tenderEndDate || "";
+                    const endDate = linkedTender?.tenderEndDate || b.tenderEndDate || "";
                     const daysLeft = getDaysRemaining(endDate);
                     const isOverdue =
                       b.status !== BILL_STATUS.BILL_RECEIVED &&
@@ -1033,8 +1033,8 @@ function BillsContent() {
                           </span>
                         )}
                         {(() => {
-                          const bd = b.tenderDate || linkedTender?.tenderDate || "";
-                          const brd = b.billReceiveDate || linkedTender?.billReceiveDate || "";
+                          const bd = linkedTender?.tenderDate || b.tenderDate || "";
+                          const brd = linkedTender?.billReceiveDate || b.billReceiveDate || "";
                           if (!bd && !brd) return null;
                           const info = bd
                             ? evaluateBillDateStatus(b.billingMonth, bd, getTodayISO())

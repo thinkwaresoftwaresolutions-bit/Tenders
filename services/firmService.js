@@ -12,6 +12,7 @@ import {
 import { db, isFirebaseConfigured } from "@/lib/firebase";
 import { normalizeKey } from "@/utils/formatters";
 import { insertLocalDoc, readCollection, updateLocalDoc } from "@/lib/localDb";
+import { syncMasterRenameToLinkedCollections } from "@/services/cascadeSyncService";
 
 const COLLECTION = "firms";
 
@@ -99,12 +100,15 @@ export async function updateFirm(id, data) {
 
   if (!isFirebaseConfigured || !db) {
     updateLocalDoc(COLLECTION, id, payload);
-    return;
+  } else {
+    await updateDoc(doc(db, COLLECTION, id), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
   }
 
-  await updateDoc(doc(db, COLLECTION, id), {
-    ...payload,
-    updatedAt: serverTimestamp(),
+  await syncMasterRenameToLinkedCollections("firm", id, {
+    firmName: payload.firmName,
   });
 }
 

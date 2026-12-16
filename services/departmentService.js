@@ -16,6 +16,7 @@ import {
   readCollection,
   updateLocalDoc,
 } from "@/lib/localDb";
+import { syncMasterRenameToLinkedCollections } from "@/services/cascadeSyncService";
 
 const COLLECTION = "departments";
 
@@ -69,12 +70,15 @@ export async function updateDepartment(id, data) {
 
   if (!isFirebaseConfigured || !db) {
     updateLocalDoc(COLLECTION, id, payload);
-    return;
+  } else {
+    await updateDoc(doc(db, COLLECTION, id), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
   }
 
-  await updateDoc(doc(db, COLLECTION, id), {
-    ...payload,
-    updatedAt: serverTimestamp(),
+  await syncMasterRenameToLinkedCollections("department", id, {
+    departmentName: payload.departmentName,
   });
 }
 

@@ -20,6 +20,7 @@ import { uploadFileToStorage, deleteFileFromStorage } from "@/services/storageSe
 import { logActivity } from "@/services/activityService";
 import { createNotification } from "@/services/notificationService";
 import { buildRecordPartnerFields } from "@/services/partnerService";
+import { syncTenderToLinkedCollections } from "@/services/cascadeSyncService";
 import { addDaysISO, getTodayISO } from "@/utils/formatters";
 import {
   deleteLocalDoc,
@@ -263,6 +264,8 @@ export async function updateTender(tender, data, file, user) {
     });
   }
 
+  await syncTenderToLinkedCollections(tender.id, updates);
+
   await logActivity({
     tenderId: tender.id,
     tenderUniqueId: tender.uniqueId,
@@ -457,6 +460,8 @@ export async function adminUpdateTenderFull(
     });
   }
 
+  await syncTenderToLinkedCollections(tender.id, updates);
+
   await logActivity({
     tenderId: tender.id,
     tenderUniqueId: nextUniqueId,
@@ -589,6 +594,16 @@ async function bulkTransitionTenderStage(
       });
     });
     await batch.commit();
+  }
+
+  if (extraUpdates.tenderEndDate) {
+    await Promise.all(
+      eligible.map((tender) =>
+        syncTenderToLinkedCollections(tender.id, {
+          tenderEndDate: extraUpdates.tenderEndDate,
+        })
+      )
+    );
   }
 
   await Promise.all(
