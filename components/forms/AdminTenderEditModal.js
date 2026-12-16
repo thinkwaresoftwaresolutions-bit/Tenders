@@ -84,6 +84,7 @@ function AdminTenderEditModalInner({
     securityDepositAmount: tender?.securityDepositAmount ?? "",
     status: tender?.status || TENDER_STATUS.TENDER_SEARCH,
     tenderDate: tender?.tenderDate || "",
+    billReceiveDate: tender?.billReceiveDate || "",
     resultDate: tender?.resultDate || "",
     tenderStartDate: tender?.tenderStartDate || "",
     tenderEndDate: tender?.tenderEndDate || "",
@@ -687,7 +688,7 @@ function AdminTenderEditModalInner({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-indigo-900 mb-1">
                 Bill Date
@@ -700,6 +701,21 @@ function AdminTenderEditModalInner({
                 }
                 placeholder="e.g. 25-7"
                 className="w-full px-2.5 py-2 text-xs font-semibold border border-indigo-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-purple-900 mb-1">
+                Bill Receive Date
+              </label>
+              <input
+                type="text"
+                value={form.billReceiveDate}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, billReceiveDate: e.target.value }))
+                }
+                placeholder="e.g. 11-20"
+                className="w-full px-2.5 py-2 text-xs font-semibold border border-purple-300 rounded-lg bg-white focus:outline-none focus:border-purple-600"
               />
             </div>
 

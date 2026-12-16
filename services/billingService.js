@@ -15,6 +15,7 @@ import {
 import { db, isFirebaseConfigured } from "@/lib/firebase";
 import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import { formatMonthLabel, getTodayISO } from "@/utils/formatters";
+import { parseBillDateSpec } from "@/utils/billDateUtils";
 import { uploadFileToStorage } from "@/services/storageService";
 import { logActivity } from "@/services/activityService";
 import { createNotification } from "@/services/notificationService";
@@ -96,6 +97,13 @@ export async function moveTenderToBilling(
 ) {
   if (!tender?.id) throw new Error("Invalid tender.");
 
+  const cleanBillDate = String(tender.tenderDate || "").trim();
+  if (!cleanBillDate || !parseBillDateSpec(cleanBillDate)) {
+    throw new Error(
+      `Tender ${tender.uniqueId || tender.tenderNumber || ""} me valid Bill Date (jaise 25-7 ya 25-30) hona mandatory hai. Bina Bill Date ke 26 Report me nahi bhej sakte.`
+    );
+  }
+
   const normalizedMonth = String(billingMonth || "").trim();
   if (!normalizedMonth) throw new Error("Please select billing month and year.");
   const monthLabel = formatMonthLabel(normalizedMonth);
@@ -137,6 +145,7 @@ export async function moveTenderToBilling(
     location: tender.location || "",
     tenderValue: Number(tender.tenderValue || 0),
     tenderDate: tender.tenderDate || "",
+    billReceiveDate: tender.billReceiveDate || "",
     tenderStartDate: tender.tenderStartDate || "",
     tenderEndDate: tender.tenderEndDate || "",
     billingMonth,

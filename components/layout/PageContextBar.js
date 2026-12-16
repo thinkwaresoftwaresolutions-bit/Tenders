@@ -74,14 +74,17 @@ export function useHubContext() {
 export function matchesHubContext(record, hubContext) {
   if (!record || !hubContext) return true;
   if (hubContext.firmId && hubContext.firmId !== "ALL") {
-    if (record.firmId) return record.firmId === hubContext.firmId;
-    if (hubContext.firmName && record.firmName) {
-      return record.firmName === hubContext.firmName;
-    }
-    return false;
+    const firmMatches = record.firmId
+      ? record.firmId === hubContext.firmId
+      : Boolean(
+          hubContext.firmName &&
+            record.firmName &&
+            record.firmName === hubContext.firmName
+        );
+    if (!firmMatches) return false;
   }
   if (hubContext.partnerId && hubContext.partnerId !== "ALL") {
-    return recordMatchesPartner(record, hubContext.partnerId);
+    if (!recordMatchesPartner(record, hubContext.partnerId)) return false;
   }
   return true;
 }
@@ -393,7 +396,7 @@ export function PageContextBar() {
     });
 
     const sortedMonths = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
-    const list = sortedMonths.map((mk, idx) => {
+    return sortedMonths.map((mk, idx) => {
       const cnt = pendingBills.filter((b) => b.billingMonth === mk).length;
       return {
         section: "report-26",
@@ -401,12 +404,6 @@ export function PageContextBar() {
         href: `/bills?month=${mk}`,
       };
     });
-    list.push({
-      section: "report-26",
-      label: `ALL MONTHS (${pendingBills.length})`,
-      href: "/bills?month=ALL",
-    });
-    return list;
   }, [bills, hubContext]);
 
   const sectionParticulars = useMemo(() => {
@@ -429,7 +426,6 @@ export function PageContextBar() {
     const normalizedPath =
       pathname && pathname !== "/" ? pathname.replace(/\/+$/, "") : pathname;
     if (activeSection === "report-26") {
-      if (monthParam === "ALL") return "/bills?month=ALL";
       if (monthParam) {
         const targetHref = `/bills?month=${monthParam}`;
         const match = sectionParticulars.find((p) => p.href === targetHref);
@@ -439,7 +435,7 @@ export function PageContextBar() {
         (p) => p.href === `/bills?month=${getCurrentMonthKey()}`
       );
       if (currMatch) return currMatch.href;
-      return sectionParticulars[0]?.href || "/bills?month=ALL";
+      return sectionParticulars[0]?.href || "";
     }
     const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
     const full = effectiveTab ? `${normalizedPath}?tab=${effectiveTab}` : normalizedPath;

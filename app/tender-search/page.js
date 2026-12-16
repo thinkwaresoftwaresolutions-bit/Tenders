@@ -19,7 +19,6 @@ import {
 } from "@/components/layout/PageContextBar";
 import { TenderFormModal } from "@/components/forms/TenderFormModal";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import {
@@ -34,7 +33,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useMasters } from "@/hooks/useMasters";
-import { TENDER_STATUS, TENDER_STATUS_LABELS } from "@/constants/tenderConstants";
+import { TENDER_STATUS } from "@/constants/tenderConstants";
 import {
   subscribeToTenders,
   filterTendersForUser,
@@ -61,12 +60,9 @@ export default function TenderSearchPage() {
   const [workTypeFilter, setWorkTypeFilter] = useState("");
   const [locationFilter, setLocationFilter] = useState("");
   const [endDateFilter, setEndDateFilter] = useState("");
-  const [stageFilter, setStageFilter] = useState("ALL");
 
   const [page, setPage] = useState(1);
-  const [allPage, setAllPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [allPageSize, setAllPageSize] = useState(10);
 
   // Selection & Modals
   const [selectedIds, setSelectedIds] = useState([]);
@@ -131,25 +127,10 @@ export default function TenderSearchPage() {
     [tenders, filterPredicate]
   );
 
-  const allFiltered = useMemo(
-    () =>
-      allTenders.filter(
-        (t) =>
-          filterPredicate(t) &&
-          (stageFilter === "ALL" || t.status === stageFilter)
-      ),
-    [allTenders, filterPredicate, stageFilter]
-  );
-
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
-  const effectiveAllPageSize = resolvePageSize(allPageSize, allFiltered.length);
   const paginated = filtered.slice(
     (page - 1) * effectivePageSize,
     page * effectivePageSize
-  );
-  const allPaginated = allFiltered.slice(
-    (allPage - 1) * effectiveAllPageSize,
-    allPage * effectiveAllPageSize
   );
 
   const allVisibleSelected =
@@ -179,9 +160,7 @@ export default function TenderSearchPage() {
     setWorkTypeFilter("");
     setLocationFilter("");
     setEndDateFilter("");
-    setStageFilter("ALL");
     setPage(1);
-    setAllPage(1);
   };
 
   const handleDirectMoveToReady = async () => {
@@ -588,203 +567,6 @@ export default function TenderSearchPage() {
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
-        </div>
-
-        {/* All Added Tenders Working Overview Table */}
-        <div className="space-y-3 pt-2">
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                All Added Tenders (Currently Working Overview)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Ab tak add kiye gaye sabhi tenders aur unka current stage yahan dikh raha hai.
-              </p>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-[#063b2b] border border-emerald-200 whitespace-nowrap">
-                Total: {allFiltered.length} Tender(s)
-              </span>
-              <select
-                value={stageFilter}
-                onChange={(e) => {
-                  setStageFilter(e.target.value);
-                  setAllPage(1);
-                }}
-                className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0b6e4f]"
-              >
-                <option value="ALL">All Stages ({allTenders.filter(filterPredicate).length})</option>
-                {Object.entries(TENDER_STATUS_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {!loading && allFiltered.length === 0 ? (
-            <EmptyState
-              icon={FileText}
-              title="No added tenders found"
-              description="Abhi tak koi tender add nahi hua hai ya current filter match nahi karta."
-            />
-          ) : (
-            <div className="ledger-table-wrap">
-              <div className="overflow-x-auto">
-                <table className="ledger-table">
-                  <thead>
-                    <tr className="ledger-num-row">
-                      <th>S.No</th>
-                      <th>1</th>
-                      <th>2</th>
-                      <th>3</th>
-                      <th>4</th>
-                      <th>5</th>
-                      <th>6</th>
-                      <th>7</th>
-                      <th>8</th>
-                    </tr>
-                    <tr className="ledger-head-row">
-                      <th>SN</th>
-                      <th>Unique ID</th>
-                      <th>Tender No.</th>
-                      <th>Firm &amp; Partner</th>
-                      <th>Location, Dept &amp; Work Type</th>
-                      <th className="text-right">EMD</th>
-                      <th className="text-right">Tender Value</th>
-                      <th>Current Stage</th>
-                      <th className="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="ledger-total-row">
-                      <td>TOTAL</td>
-                      <td colSpan={4}>
-                        {allFiltered.length} Added Tender(s)
-                      </td>
-                      <td className="text-right whitespace-nowrap">
-                        {formatCurrency(
-                          allFiltered.reduce((s, x) => s + Number(x.emdAmount || 0), 0)
-                        )}
-                      </td>
-                      <td className="text-right whitespace-nowrap">
-                        {formatCurrency(
-                          allFiltered.reduce((s, x) => s + Number(x.tenderValue || 0), 0)
-                        )}
-                      </td>
-                      <td colSpan={2} className="text-center">
-                        -
-                      </td>
-                    </tr>
-                    {allPaginated.map((t, idx) => (
-                      <tr key={t.id}>
-                        <td className="text-slate-500 font-semibold text-center">
-                          {allFiltered.length -
-                            ((allPage - 1) * effectiveAllPageSize + idx)}
-                        </td>
-                        <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
-                          <Link href={`/tenders?id=${t.id}`} className="hover:underline">
-                            {t.uniqueId}
-                          </Link>
-                        </td>
-                        <td className="font-medium text-slate-900 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
-                            <span>{t.tenderNumber}</span>
-                            {t.documentUrl && (
-                              <a
-                                href={t.documentUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open Tender PDF"
-                                className="text-[#0b6e4f] hover:text-[#063b2b]"
-                              >
-                                <FileText className="h-3.5 w-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="font-semibold text-slate-900">{t.firmName}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {t.partnerName || "Direct"}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="font-semibold text-slate-900">{t.departmentName}</div>
-                          <div className="text-[11px] text-[#0b6e4f] font-medium">
-                            {t.workTypeName}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Loc: {t.location}
-                          </div>
-                        </td>
-                        <td className="text-right font-medium text-slate-800 whitespace-nowrap">
-                          {formatCurrency(t.emdAmount)}
-                        </td>
-                        <td className="text-right font-semibold text-slate-900 whitespace-nowrap">
-                          {formatCurrency(t.tenderValue)}
-                        </td>
-                        <td>
-                          <StatusBadge status={t.status} type="tender" />
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            <TenderBillReportButton
-                              tenderId={t.id}
-                              onSelectReport={(sheetId) =>
-                                setReportTender({ tender: t, sheetId })
-                              }
-                            />
-                            <Link
-                              href={`/tenders?id=${t.id}`}
-                              className="p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
-                              title="View Details & Timeline"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingTender(t);
-                                setFormOpen(true);
-                              }}
-                              className="p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
-                              title="Edit Tender"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            {(isAdmin ||
-                              (t.status === TENDER_STATUS.TENDER_SEARCH &&
-                                t.createdBy === userProfile?.uid)) && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(t)}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-md"
-                                title="Delete Tender"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                currentPage={allPage}
-                totalItems={allFiltered.length}
-                pageSize={allPageSize}
-                onPageChange={setAllPage}
-                onPageSizeChange={(nextSize) => {
-                  setAllPageSize(nextSize);
-                  setAllPage(1);
-                }}
-              />
-            </div>
-          )}
         </div>
       </div>
 

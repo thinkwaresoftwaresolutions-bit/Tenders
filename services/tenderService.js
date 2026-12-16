@@ -387,6 +387,7 @@ export async function adminUpdateTenderFull(
     holdDays: parsedHoldDays,
     holdEndDate: computedHoldEndDate,
     tenderDate: String(data.tenderDate ?? tender.tenderDate ?? "").trim(),
+    billReceiveDate: String(data.billReceiveDate ?? tender.billReceiveDate ?? "").trim(),
     resultDate: String(data.resultDate ?? tender.resultDate ?? "").trim(),
     status: nextStatus,
     tntInformation: firmName,
@@ -866,6 +867,7 @@ export async function markTenderReceiveRun(
   {
     resultDate,
     tenderDate = "",
+    billReceiveDate = "",
     tenderStartDate,
     tenderEndDate,
     holdDays = null,
@@ -934,6 +936,7 @@ export async function markTenderReceiveRun(
 
   const dateUpdates = {
     tenderDate: String(tenderDate ?? tender.tenderDate ?? "").trim(),
+    billReceiveDate: String(billReceiveDate ?? tender.billReceiveDate ?? "").trim(),
     tenderStartDate: effectiveStartDate,
     tenderEndDate: effectiveEndDate,
     holdDays: parsedHoldDays,

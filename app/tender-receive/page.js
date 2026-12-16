@@ -62,6 +62,7 @@ import {
   getTimeRemainingParts,
   getTodayISO,
 } from "@/utils/formatters";
+import { parseBillDateSpec } from "@/utils/billDateUtils";
 
 const BILL_MONTHS = [
   { value: 1, label: "January" },
@@ -277,7 +278,8 @@ function TenderReceiveContent() {
         (t.departmentName || "").toLowerCase().includes(q) ||
         (t.workTypeName || "").toLowerCase().includes(q) ||
         (t.location || "").toLowerCase().includes(q) ||
-        (t.tenderDate || "").toLowerCase().includes(q)
+        (t.tenderDate || "").toLowerCase().includes(q) ||
+        (t.billReceiveDate || "").toLowerCase().includes(q)
       );
     });
   }, [scopedByContext, activeTab, isRunTender, isHoldTender, search]);
@@ -303,9 +305,26 @@ function TenderReceiveContent() {
     [tenders, selectedIds]
   );
 
+  const getMissingBillDateTenders = () =>
+    selectedTenders.filter((t) => !parseBillDateSpec(t.tenderDate));
+
+  const formatMissingBillDateMsg = (missing) => {
+    const preview = missing
+      .slice(0, 4)
+      .map((t) => t.uniqueId || t.tenderNumber)
+      .join(", ");
+    const extra = missing.length > 4 ? ` +${missing.length - 4} more` : "";
+    return `Bina Bill Date ke tender 26 Report me nahi bhej sakte. Pehle Bill Date (jaise 25-7 ya 25-30) set karein: ${preview}${extra}`;
+  };
+
   const handleOpenBillModal = () => {
     if (selectedTenders.length === 0) {
       toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    const missingBillDate = getMissingBillDateTenders();
+    if (missingBillDate.length > 0) {
+      toast.error(formatMissingBillDateMsg(missingBillDate));
       return;
     }
     setSelectedMonth(null);
@@ -327,6 +346,13 @@ function TenderReceiveContent() {
 
   const handleSendToBillWithMonthYear = async (yearValue) => {
     if (selectedTenders.length === 0 || !selectedMonth || !yearValue) return;
+    const missingBillDate = getMissingBillDateTenders();
+    if (missingBillDate.length > 0) {
+      const msg = formatMissingBillDateMsg(missingBillDate);
+      setBillModalError(msg);
+      toast.error(msg);
+      return;
+    }
     const monthKey = `${yearValue}-${String(selectedMonth).padStart(2, "0")}`;
     const monthLabel = formatMonthLabel(monthKey);
     const alreadySent = getAlreadySentTenders(monthKey);
@@ -501,81 +527,65 @@ function TenderReceiveContent() {
   return (
     <DashboardShell>
       <div className="space-y-3">
-        {/* Ultra-Compact Single-Bar Summary Strip */}
-        <div className="bg-white border border-slate-200 rounded-xl p-1.5 shadow-2xs grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+        {/* Compact 50%-Width Summary Strip (1, 2, 3 & Total) */}
+        <div className="w-full lg:w-1/2 bg-white border border-slate-200 rounded-lg p-1 shadow-2xs grid grid-cols-2 sm:grid-cols-4 gap-1">
           <button
             type="button"
             onClick={() => setTab("run")}
-            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-emerald-600 px-2.5 py-1 text-left transition-colors cursor-pointer ${
+            className={`rounded-md border-l-[3px] border-l-emerald-600 px-1.5 py-0.5 text-left transition-colors cursor-pointer ${
               activeTab === "run"
                 ? "bg-emerald-50/90 text-[#063b2b]"
                 : "bg-slate-50/70 hover:bg-emerald-50/50 text-slate-800"
             }`}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#065f46]">
-                <span>Run ({stageSummary.run.count})</span>
-                <span className="text-slate-400">•</span>
-                <span>{stageSummary.run.bills}B</span>
-              </div>
-              <div className="text-[11px] font-extrabold text-[#063b2b] truncate">
-                1M: {formatCurrency(stageSummary.run.oneMonthTotal)}
-              </div>
+            <div className="text-[9.5px] font-bold uppercase tracking-tight text-[#065f46] whitespace-nowrap">
+              1. Run ({stageSummary.run.count})
+            </div>
+            <div className="text-[10px] font-extrabold text-[#063b2b] tabular-nums whitespace-nowrap">
+              {formatCurrency(stageSummary.run.oneMonthTotal)}
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => setTab("hold")}
-            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-amber-500 px-2.5 py-1 text-left transition-colors cursor-pointer ${
+            className={`rounded-md border-l-[3px] border-l-amber-500 px-1.5 py-0.5 text-left transition-colors cursor-pointer ${
               activeTab === "hold"
                 ? "bg-amber-50/90 text-amber-950"
                 : "bg-slate-50/70 hover:bg-amber-50/50 text-slate-800"
             }`}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
-                <span>Hold ({stageSummary.hold.count})</span>
-                <span className="text-slate-400">•</span>
-                <span>{stageSummary.hold.bills}B</span>
-              </div>
-              <div className="text-[11px] font-extrabold text-amber-900 truncate">
-                1M: {formatCurrency(stageSummary.hold.oneMonthTotal)}
-              </div>
+            <div className="text-[9.5px] font-bold uppercase tracking-tight text-amber-800 whitespace-nowrap">
+              2. Hold ({stageSummary.hold.count})
+            </div>
+            <div className="text-[10px] font-extrabold text-amber-900 tabular-nums whitespace-nowrap">
+              {formatCurrency(stageSummary.hold.oneMonthTotal)}
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => setTab("end")}
-            className={`flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-rose-500 px-2.5 py-1 text-left transition-colors cursor-pointer ${
+            className={`rounded-md border-l-[3px] border-l-rose-500 px-1.5 py-0.5 text-left transition-colors cursor-pointer ${
               activeTab === "end"
                 ? "bg-rose-50/90 text-rose-950"
                 : "bg-slate-50/70 hover:bg-rose-50/50 text-slate-800"
             }`}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-rose-800">
-                <span>End ({stageSummary.end.count})</span>
-                <span className="text-slate-400">•</span>
-                <span>{stageSummary.end.bills}B</span>
-              </div>
-              <div className="text-[11px] font-extrabold text-rose-900 truncate">
-                1M: {formatCurrency(stageSummary.end.oneMonthTotal)}
-              </div>
+            <div className="text-[9.5px] font-bold uppercase tracking-tight text-rose-800 whitespace-nowrap">
+              3. End ({stageSummary.end.count})
+            </div>
+            <div className="text-[10px] font-extrabold text-rose-900 tabular-nums whitespace-nowrap">
+              {formatCurrency(stageSummary.end.oneMonthTotal)}
             </div>
           </button>
 
-          <div className="flex items-center justify-between gap-1.5 rounded-lg border-l-[3px] border-l-amber-400 bg-[#043929] text-white px-2.5 py-1">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-200">
-                <span>Total ({stageSummary.total.count})</span>
-                <span className="text-emerald-400/60">•</span>
-                <span>{stageSummary.total.bills}B</span>
-              </div>
-              <div className="text-[11px] font-extrabold text-amber-200 truncate">
-                1M: {formatCurrency(stageSummary.total.oneMonthTotal)}
-              </div>
+          <div className="rounded-md border-l-[3px] border-l-amber-400 bg-[#043929] text-white px-1.5 py-0.5">
+            <div className="text-[9.5px] font-bold uppercase tracking-tight text-emerald-200 whitespace-nowrap">
+              Total ({stageSummary.total.count})
+            </div>
+            <div className="text-[10px] font-extrabold text-amber-200 tabular-nums whitespace-nowrap">
+              {formatCurrency(stageSummary.total.oneMonthTotal)}
             </div>
           </div>
         </div>
@@ -929,6 +939,12 @@ function TenderReceiveContent() {
                             <div className="text-[11px] text-indigo-800 font-semibold">
                               <span className="font-semibold text-indigo-600">BILL DATE:</span>{" "}
                               {t.tenderDate}
+                            </div>
+                          )}
+                          {t.billReceiveDate && (
+                            <div className="text-[11px] text-purple-800 font-semibold">
+                              <span className="font-semibold text-purple-600">BILL RECEIVE DATE:</span>{" "}
+                              {t.billReceiveDate}
                             </div>
                           )}
                           <div className="text-[11px] text-slate-700">

@@ -192,6 +192,18 @@ function BillsContent() {
     return months[0] || "";
   }, [monthParam, tabRecords]);
 
+  const report26Stats = useMemo(() => {
+    const list = effectiveReport26Month
+      ? scopedRecords.filter((r) => r.billingMonth === effectiveReport26Month)
+      : scopedRecords;
+    const total = list.length;
+    const pending = list.filter(
+      (r) => r.status === BILL_STATUS.BILL_PENDING
+    ).length;
+    const sentToCurrent = total - pending;
+    return { total, pending, sentToCurrent };
+  }, [scopedRecords, effectiveReport26Month]);
+
   const monthFilterOptions = useMemo(() => {
     const counts = new Map();
     tabRecords.forEach((r) => {
@@ -675,24 +687,49 @@ function BillsContent() {
       <div className="space-y-5">
         {/* Submodule Tabs + Search */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {(activeTab === "all"
-              ? tabs.filter((t) => t.key === "all")
-              : tabs.filter((t) => t.key !== "all")
-            ).map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                  activeTab === t.key
-                    ? "bg-emerald-50 text-[#0b6e4f] border-emerald-200"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {t.label} ({t.count})
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(activeTab === "all"
+                ? tabs.filter((t) => t.key === "all")
+                : tabs.filter((t) => t.key !== "all")
+              ).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setTab(t.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                    activeTab === t.key
+                      ? "bg-emerald-50 text-[#0b6e4f] border-emerald-200"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {t.label} ({t.count})
+                </button>
+              ))}
+            </div>
+
+            {activeTab === "all" && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-semibold">
+                  <span>Total:</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#063b2b] text-white text-[11px] font-bold tabular-nums">
+                    {report26Stats.total}
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#065f46] font-semibold">
+                  <span>Pending in 26 Report:</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#0b6e4f] text-white text-[11px] font-bold tabular-nums">
+                    {report26Stats.pending}
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold">
+                  <span>Sent to Current Bill:</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold tabular-nums">
+                    {report26Stats.sentToCurrent}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
@@ -997,14 +1034,24 @@ function BillsContent() {
                         )}
                         {(() => {
                           const bd = b.tenderDate || linkedTender?.tenderDate || "";
-                          if (!bd) return null;
-                          const info = evaluateBillDateStatus(b.billingMonth, bd, getTodayISO());
+                          const brd = b.billReceiveDate || linkedTender?.billReceiveDate || "";
+                          if (!bd && !brd) return null;
+                          const info = bd
+                            ? evaluateBillDateStatus(b.billingMonth, bd, getTodayISO())
+                            : null;
                           const isFinished = isBillCompletedForDateRule(b);
                           return (
                             <div className="mt-1 space-y-0.5">
-                              <div className="text-[10px] font-semibold text-indigo-700">
-                                Bill Date: {bd}
-                              </div>
+                              {bd && (
+                                <div className="text-[10px] font-semibold text-indigo-700">
+                                  Bill Date: {bd}
+                                </div>
+                              )}
+                              {brd && (
+                                <div className="text-[10px] font-semibold text-purple-700">
+                                  Bill Receive: {brd}
+                                </div>
+                              )}
                               {info?.isOverdue && !isFinished && (
                                 <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
                                   Over Bill Date ({info.daysOverdue}d)
