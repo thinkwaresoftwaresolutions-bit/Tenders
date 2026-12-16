@@ -5,7 +5,11 @@ import { BarChart3, Download, Printer, FilterX } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { EmptyState } from "@/components/common/EmptyState";
-import { Pagination } from "@/components/common/Pagination";
+import {
+  Pagination,
+  PageSizeSelect,
+  resolvePageSize,
+} from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useMasters } from "@/hooks/useMasters";
@@ -62,7 +66,7 @@ export default function ReportsPage() {
   const [deptFilter, setDeptFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -293,7 +297,11 @@ export default function ReportsPage() {
   ]);
 
   const columns = reportData.length > 0 ? Object.keys(reportData[0]) : [];
-  const paginated = reportData.slice((page - 1) * pageSize, page * pageSize);
+  const effectivePageSize = resolvePageSize(pageSize, reportData.length);
+  const paginated = reportData.slice(
+    (page - 1) * effectivePageSize,
+    page * effectivePageSize
+  );
 
   const handleExport = () => {
     try {
@@ -496,13 +504,25 @@ export default function ReportsPage() {
           />
         ) : (
           <div className="ledger-table-wrap">
-            <div className="px-4 py-3 border-b border-slate-300 bg-[#063b2b] text-white flex items-center justify-between">
+            <div className="px-4 py-2.5 border-b border-slate-300 bg-[#063b2b] text-white flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-bold tracking-wide">
                 {REPORT_TYPES.find((r) => r.id === reportType)?.label}
               </h2>
-              <span className="text-xs text-emerald-100 font-medium">
-                {reportData.length} row(s)
-              </span>
+              <div className="flex items-center gap-3">
+                <PageSizeSelect
+                  value={pageSize}
+                  onChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                  }}
+                  label="Show:"
+                  suffix=""
+                  className="text-emerald-100!"
+                />
+                <span className="text-xs text-emerald-100 font-medium">
+                  {reportData.length} row(s)
+                </span>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="ledger-table">
@@ -539,6 +559,10 @@ export default function ReportsPage() {
               totalItems={reportData.length}
               pageSize={pageSize}
               onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </div>
         )}

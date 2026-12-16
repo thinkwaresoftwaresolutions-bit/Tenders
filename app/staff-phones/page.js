@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { Phone, Search, Eye, Pencil, Users } from "lucide-react";
+import { Phone, Search, Eye, Pencil, Users, Download } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   useHubContext,
@@ -19,12 +19,18 @@ import {
 } from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
+import { TENDER_STATUS_LABELS } from "@/constants/tenderConstants";
 import {
   subscribeToTenders,
   filterTendersForUser,
   updateTenderStaffContacts,
 } from "@/services/tenderService";
-import { isValidOptionalPhone, sanitizePhoneInput } from "@/utils/formatters";
+import { exportRowsToExcel } from "@/utils/excelExport";
+import {
+  getTodayISO,
+  isValidOptionalPhone,
+  sanitizePhoneInput,
+} from "@/utils/formatters";
 
 const CONTACT_HEAD_FIELDS = [
   {
@@ -176,6 +182,42 @@ export default function StaffPhonesPage() {
     }
   };
 
+  const handleExportExcel = () => {
+    if (filtered.length === 0) {
+      toast.error("No data available to export.");
+      return;
+    }
+    try {
+      const rows = filtered.map((t, i) => ({
+        "S.No": filtered.length - i,
+        "Unique ID": t.uniqueId || "-",
+        "Tender No.": t.tenderNumber || "-",
+        "Firm Name": t.firmName || "-",
+        "Partner": t.partnerName || "Direct",
+        "Department": t.departmentName || "-",
+        "Work Type": t.workTypeName || "-",
+        "Location": t.location || "-",
+        "Department Head Name": t.deptHeadName || "-",
+        "Department Head Mobile": t.deptHeadMobile || "-",
+        "Tender Head Name": t.tenderHeadName || "-",
+        "Tender Head Mobile": t.tenderHeadMobile || "-",
+        "Bill Head Name": t.companySupervisorName || "-",
+        "Bill Head Mobile": t.companySupervisorMobile || "-",
+        "Field Work Head Name": t.fieldWorkHeadName || "-",
+        "Field Work Head Mobile": t.fieldWorkHeadMobile || "-",
+        "Stage": TENDER_STATUS_LABELS[t.status] || t.status || "-",
+      }));
+      exportRowsToExcel(
+        rows,
+        `staffs-phone-numbers-${getTodayISO()}.xlsx`,
+        "Staffs Phone Numbers"
+      );
+      toast.success(`Exported ${rows.length} record(s) to Excel.`);
+    } catch (err) {
+      toast.error(err?.message || "Failed to export Excel sheet.");
+    }
+  };
+
   const renderContactCell = (name, mobile) => {
     if (!name && !mobile) {
       return <span className="text-slate-400 text-[11px]">-</span>;
@@ -206,32 +248,45 @@ export default function StaffPhonesPage() {
       <div className="space-y-4">
         {/* Filter Tabs & Search */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { key: "ALL", label: "All Tenders", count: stats.total },
-              {
-                key: "WITH_CONTACTS",
-                label: "Contacts Added",
-                count: stats.withContacts,
-              },
-              { key: "MISSING", label: "Pending Numbers", count: stats.missing },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setContactFilter(item.key);
-                  setPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  contactFilter === item.key
-                    ? "bg-[#063b2b] text-white border-[#063b2b]"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { key: "ALL", label: "All Tenders", count: stats.total },
+                {
+                  key: "WITH_CONTACTS",
+                  label: "Contacts Added",
+                  count: stats.withContacts,
+                },
+                { key: "MISSING", label: "Pending Numbers", count: stats.missing },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setContactFilter(item.key);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                    contactFilter === item.key
+                      ? "bg-[#063b2b] text-white border-[#063b2b]"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {item.label} ({item.count})
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={loading || filtered.length === 0}
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0b6e4f] hover:bg-[#08523b] text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              title="Download Staffs Phone Numbers Excel Sheet"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Excel ({filtered.length})</span>
+            </button>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
