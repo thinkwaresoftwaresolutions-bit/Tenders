@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -11,9 +12,12 @@ import {
   LayoutDashboard,
   BarChart3,
   Pencil,
+  Download,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/contexts/ToastContext";
 import { USER_ROLE_LABELS } from "@/constants/tenderConstants";
+import { exportFullBackupExcel } from "@/services/syncService";
 
 export function Sidebar({
   isOpenMobile,
@@ -25,6 +29,22 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { userProfile, logout, canViewReports, isAdmin } = useAuth();
+  const toast = useToast();
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+
+  const handleQuickBackupDownload = async () => {
+    setDownloadingBackup(true);
+    try {
+      const res = await exportFullBackupExcel();
+      toast.success(
+        `Backup (${res.totalRecords} records) downloaded: ${res.filename}`
+      );
+    } catch (err) {
+      toast.error(err?.message || "Backup download nahi ho paya.");
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
 
   const isDashboardActive = pathname.startsWith("/dashboard");
   const isReportsActive = pathname.startsWith("/reports");
@@ -174,6 +194,24 @@ export function Sidebar({
               {USER_ROLE_LABELS[userProfile?.role] || userProfile?.role}
             </p>
           </div>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            disabled={downloadingBackup}
+            onClick={handleQuickBackupDownload}
+            title="Download Full Data Backup (.xlsx)"
+            className={`w-full flex items-center py-1.5 text-xs font-semibold text-[#063b2b] bg-white hover:bg-emerald-50 border border-[#b0c8b3] rounded-md transition-colors disabled:opacity-50 ${
+              isCollapsedDesktop ? "justify-center px-1" : "gap-2 px-2.5"
+            }`}
+          >
+            <Download className="h-3.5 w-3.5 shrink-0 text-[#0b6e4f]" />
+            {!isCollapsedDesktop && (
+              <span>
+                {downloadingBackup ? "Downloading..." : "Download Backup"}
+              </span>
+            )}
+          </button>
         )}
         <button
           type="button"
