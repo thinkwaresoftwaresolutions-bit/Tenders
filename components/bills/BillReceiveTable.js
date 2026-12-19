@@ -289,7 +289,7 @@ export function BillReceiveTable({
                 TDS
               </th>
               <th className={`py-2 px-2.5 text-right ${cellBorder} whitespace-nowrap`}>
-                GST
+                GST TDS
               </th>
               <th className={`py-2 px-2.5 text-right ${cellBorder} whitespace-nowrap`}>
                 Difference

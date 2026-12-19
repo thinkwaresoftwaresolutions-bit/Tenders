@@ -1376,7 +1376,7 @@ function BillsContent() {
                 <dd className="font-bold text-emerald-700">{formatCurrency(viewBill.receivedAmount)}</dd>
               </div>
               <div>
-                <dt className="text-slate-500">TDS / GST / Difference</dt>
+                <dt className="text-slate-500">TDS / GST TDS / Difference</dt>
                 <dd className="font-semibold text-slate-900">
                   {formatCurrency(viewBill.tdsAmount)} / {formatCurrency(viewBill.gstDeductionAmount)} /{" "}
                   {formatCurrency(viewBill.differenceAmount)}
@@ -1542,7 +1542,7 @@ function BillsContent() {
         </form>
       </Modal>
 
-      {/* Send to Bill Receive Modal (R Cheque, TDS, GST, Difference Required) */}
+      {/* Send to Bill Receive Modal (R Cheque, TDS, GST TDS, Difference Required) */}
       <Modal
         isOpen={receiveModalBills.length > 0}
         onClose={() => {
@@ -1590,7 +1590,7 @@ function BillsContent() {
             </p>
             <p className="text-[11px] text-slate-600 mt-0.5">
               Neeche har selected bill ke liye <strong>R Cheque</strong>,{" "}
-              <strong>TDS</strong>, <strong>GST</strong> aur{" "}
+              <strong>TDS</strong>, <strong>GST TDS</strong> aur{" "}
               <strong>Difference</strong> fill karein.
             </p>
           </div>
@@ -1691,7 +1691,7 @@ function BillsContent() {
 
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        GST (₹)
+                        GST TDS (₹)
                       </label>
                       <input
                         type="number"
