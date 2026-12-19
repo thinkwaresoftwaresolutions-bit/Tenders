@@ -206,6 +206,27 @@ function BillsContent() {
     return { total, pending, sentToCurrent };
   }, [scopedRecords, effectiveReport26Month]);
 
+  const activePipelineBillCount = useMemo(
+    () =>
+      scopedRecords.filter((r) =>
+        [
+          BILL_STATUS.BILL_NOT_READY,
+          BILL_STATUS.BILL_CURRENT,
+          BILL_STATUS.BILL_PROCESS,
+          BILL_STATUS.BILL_HOLD,
+          BILL_STATUS.BILL_SUPERVISOR,
+          BILL_STATUS.BILL_SENT,
+        ].includes(r.status)
+      ).length,
+    [scopedRecords]
+  );
+
+  const receivedPipelineBillCount = useMemo(
+    () =>
+      scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED).length,
+    [scopedRecords]
+  );
+
   const monthFilterOptions = useMemo(() => {
     const counts = new Map();
     tabRecords.forEach((r) => {
@@ -727,6 +748,10 @@ function BillsContent() {
       key: "all",
       label: "26 Report All Month",
       count: scopedRecords.length,
+      activeClass: "bg-[#063b2b] text-white border-[#063b2b] ring-2 ring-emerald-300 shadow-sm",
+      inactiveClass: "bg-slate-100 text-slate-900 border-slate-300 hover:bg-slate-200",
+      activeBadgeClass: "bg-white text-[#063b2b]",
+      inactiveBadgeClass: "bg-[#063b2b] text-white",
     },
     {
       key: "not-ready",
@@ -736,31 +761,55 @@ function BillsContent() {
           r.status === BILL_STATUS.BILL_NOT_READY ||
           r.status === BILL_STATUS.BILL_CURRENT
       ).length,
+      activeClass: "bg-orange-600 text-white border-orange-700 ring-2 ring-orange-300 shadow-sm",
+      inactiveClass: "bg-orange-100 text-orange-950 border-orange-300 hover:bg-orange-200",
+      activeBadgeClass: "bg-white text-orange-800",
+      inactiveBadgeClass: "bg-orange-600 text-white",
     },
     {
       key: "process",
       label: "Bill Process",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_PROCESS).length,
+      activeClass: "bg-teal-700 text-white border-teal-800 ring-2 ring-teal-300 shadow-sm",
+      inactiveClass: "bg-teal-100 text-teal-950 border-teal-300 hover:bg-teal-200",
+      activeBadgeClass: "bg-white text-teal-800",
+      inactiveBadgeClass: "bg-teal-700 text-white",
     },
     {
       key: "hold",
       label: "Bill Office Hold",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_HOLD).length,
+      activeClass: "bg-amber-600 text-white border-amber-700 ring-2 ring-amber-300 shadow-sm",
+      inactiveClass: "bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200",
+      activeBadgeClass: "bg-white text-amber-800",
+      inactiveBadgeClass: "bg-amber-600 text-white",
     },
     {
       key: "supervisor",
       label: "Send to Supervisor",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SUPERVISOR).length,
+      activeClass: "bg-indigo-700 text-white border-indigo-800 ring-2 ring-indigo-300 shadow-sm",
+      inactiveClass: "bg-indigo-100 text-indigo-950 border-indigo-300 hover:bg-indigo-200",
+      activeBadgeClass: "bg-white text-indigo-800",
+      inactiveBadgeClass: "bg-indigo-700 text-white",
     },
     {
       key: "sent",
       label: "Bill Department Send",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT).length,
+      activeClass: "bg-[#0b6e4f] text-white border-[#063b2b] ring-2 ring-emerald-300 shadow-sm",
+      inactiveClass: "bg-emerald-100 text-emerald-950 border-emerald-300 hover:bg-emerald-200",
+      activeBadgeClass: "bg-white text-[#065f46]",
+      inactiveBadgeClass: "bg-[#0b6e4f] text-white",
     },
     {
       key: "received",
       label: "Bill Receive",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED).length,
+      activeClass: "bg-sky-700 text-white border-sky-800 ring-2 ring-sky-300 shadow-sm",
+      inactiveClass: "bg-sky-100 text-sky-950 border-sky-300 hover:bg-sky-200",
+      activeBadgeClass: "bg-white text-sky-800",
+      inactiveBadgeClass: "bg-sky-700 text-white",
     },
   ];
 
@@ -770,24 +819,32 @@ function BillsContent() {
         {/* Submodule Tabs + Search */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1">
               {(activeTab === "all"
                 ? tabs.filter((t) => t.key === "all")
                 : tabs.filter((t) => t.key !== "all")
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTab(t.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                    activeTab === t.key
-                      ? "bg-emerald-50 text-[#0b6e4f] border-emerald-200"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  {t.label} ({t.count})
-                </button>
-              ))}
+              ).map((t) => {
+                const isActive = activeTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTab(t.key)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer ${
+                      isActive ? t.activeClass : t.inactiveClass
+                    }`}
+                  >
+                    <span>{t.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
+                        isActive ? t.activeBadgeClass : t.inactiveBadgeClass
+                      }`}
+                    >
+                      {t.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {activeTab === "all" && (
@@ -860,6 +917,25 @@ function BillsContent() {
                     Reset
                   </button>
                 )}
+              </div>
+            )}
+            {activeTab !== "all" && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs sm:ml-auto">
+                <div
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-[#063b2b] font-bold"
+                  title="Bill Not Ready + Bill Process + Bill Office Hold + Send to Supervisor + Bill Department Send"
+                >
+                  <span>Total Bills (Not Ready – Dept Send):</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#0b6e4f] text-white text-[11px] font-extrabold tabular-nums">
+                    {activePipelineBillCount}
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-300 text-sky-950 font-bold">
+                  <span>Bill Receive:</span>
+                  <span className="px-2 py-0.5 rounded-full bg-sky-700 text-white text-[11px] font-extrabold tabular-nums">
+                    {receivedPipelineBillCount}
+                  </span>
+                </div>
               </div>
             )}
             {activeTab === "all" && search && (
