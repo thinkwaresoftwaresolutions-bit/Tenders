@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ListChecks, X } from "lucide-react";
+import { ArrowLeft, Calendar, ListChecks, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   BILL_STATUS,
@@ -392,6 +392,40 @@ export function PageContextBar() {
 
   const activeSection = getActiveSection(pathname, tab);
 
+  const billStageMonthFilter = useMemo(() => {
+    if (activeSection !== "bill-not-ready") {
+      return { total: 0, options: [] };
+    }
+    const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
+    const stageBills = bills.filter((b) => {
+      if (!matchesHubContext(b, hubContext)) return false;
+      if (effectiveTab === "not-ready") {
+        return (
+          b.status === BILL_STATUS.BILL_NOT_READY ||
+          b.status === BILL_STATUS.BILL_CURRENT
+        );
+      }
+      if (effectiveTab === "process") return b.status === BILL_STATUS.BILL_PROCESS;
+      if (effectiveTab === "hold") return b.status === BILL_STATUS.BILL_HOLD;
+      if (effectiveTab === "supervisor") return b.status === BILL_STATUS.BILL_SUPERVISOR;
+      if (effectiveTab === "sent") return b.status === BILL_STATUS.BILL_SENT;
+      if (effectiveTab === "received") return b.status === BILL_STATUS.BILL_RECEIVED;
+      return false;
+    });
+    const counts = new Map();
+    stageBills.forEach((b) => {
+      if (!b.billingMonth) return;
+      counts.set(b.billingMonth, (counts.get(b.billingMonth) || 0) + 1);
+    });
+    const options = Array.from(counts.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, count]) => ({
+        value: key,
+        label: `${formatMonthLabel(key)} (${count})`,
+      }));
+    return { total: stageBills.length, options };
+  }, [activeSection, tab, bills, hubContext]);
+
   const report26MonthParticulars = useMemo(() => {
     const pendingBills = bills.filter((b) => matchesHubContext(b, hubContext));
 
@@ -520,6 +554,32 @@ export function PageContextBar() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activeSection === "bill-not-ready" && (
+            <div className="bg-white border border-[#9fd4b1] rounded-lg px-2 py-0.5 text-xs shadow-2xs flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-[#0b6e4f] shrink-0" />
+              <select
+                value={monthParam}
+                onChange={(e) => {
+                  const nextMonth = e.target.value;
+                  const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
+                  router.push(
+                    nextMonth
+                      ? `/bills?tab=${effectiveTab}&month=${nextMonth}`
+                      : `/bills?tab=${effectiveTab}`
+                  );
+                }}
+                className="py-0.5 pr-1 text-xs font-semibold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+                aria-label="Filter by Billing Month"
+              >
+                <option value="">All Months ({billStageMonthFilter.total})</option>
+                {billStageMonthFilter.options.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="bg-white border border-[#9fd4b1] rounded-lg px-2.5 py-1 text-xs shadow-2xs">
             <span className="text-slate-500">Partner:</span>{" "}
             <span className="font-bold text-[#063b2b]">

@@ -79,7 +79,6 @@ function BillsContent() {
   const [billReportMap, setBillReportMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -227,23 +226,14 @@ function BillsContent() {
     [scopedRecords]
   );
 
-  const monthFilterOptions = useMemo(() => {
-    const counts = new Map();
-    tabRecords.forEach((r) => {
-      if (!r.billingMonth) return;
-      counts.set(r.billingMonth, (counts.get(r.billingMonth) || 0) + 1);
-    });
-    return Array.from(counts.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([key, count]) => ({
-        value: key,
-        label: `${formatMonthLabel(key)} (${count})`,
-      }));
-  }, [tabRecords]);
+  const totalWorkflowBillCount =
+    activePipelineBillCount + receivedPipelineBillCount;
+  const remainingAfterReceiveCount =
+    totalWorkflowBillCount - receivedPipelineBillCount;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const activeMonth = activeTab === "all" ? effectiveReport26Month : monthFilter;
+    const activeMonth = activeTab === "all" ? effectiveReport26Month : monthParam;
     return tabRecords
       .filter((r) => {
         if (activeMonth && r.billingMonth !== activeMonth) return false;
@@ -272,7 +262,7 @@ function BillsContent() {
           { numeric: true, sensitivity: "base" }
         );
       });
-  }, [tabRecords, activeTab, effectiveReport26Month, monthFilter, search, tenderMap]);
+  }, [tabRecords, activeTab, effectiveReport26Month, monthParam, search, tenderMap]);
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
@@ -287,7 +277,6 @@ function BillsContent() {
 
   const setTab = (tabKey) => {
     setPage(1);
-    setMonthFilter("");
     setSelectedIds([]);
     if (tabKey === "all") {
       router.push("/bills");
@@ -826,23 +815,46 @@ function BillsContent() {
               ).map((t) => {
                 const isActive = activeTab === t.key;
                 return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setTab(t.key)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer ${
-                      isActive ? t.activeClass : t.inactiveClass
-                    }`}
-                  >
-                    <span>{t.label}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
-                        isActive ? t.activeBadgeClass : t.inactiveBadgeClass
+                  <div key={t.key} className="contents">
+                    <button
+                      type="button"
+                      onClick={() => setTab(t.key)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer ${
+                        isActive ? t.activeClass : t.inactiveClass
                       }`}
                     >
-                      {t.count}
-                    </span>
-                  </button>
+                      <span>{t.label}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
+                          isActive ? t.activeBadgeClass : t.inactiveBadgeClass
+                        }`}
+                      >
+                        {t.count}
+                      </span>
+                    </button>
+                    {activeTab !== "all" && t.key === "sent" && (
+                      <div
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border border-slate-800 bg-slate-800 text-white whitespace-nowrap shadow-xs"
+                        title="Total Bills (Bill Not Ready se Bill Receive tak total)"
+                      >
+                        <span>Total</span>
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold leading-none tabular-nums">
+                          {totalWorkflowBillCount}
+                        </span>
+                      </div>
+                    )}
+                    {activeTab !== "all" && t.key === "received" && (
+                      <div
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border border-[#063b2b] bg-[#063b2b] text-white whitespace-nowrap shadow-xs"
+                        title={`Total (${totalWorkflowBillCount}) - Bill Receive (${receivedPipelineBillCount}) = ${remainingAfterReceiveCount}`}
+                      >
+                        <span>Total</span>
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-300 text-[#063b2b] text-[10px] font-extrabold leading-none tabular-nums">
+                          {remainingAfterReceiveCount}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -885,58 +897,20 @@ function BillsContent() {
               />
             </div>
 
-            {activeTab !== "all" && (
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-[#0b6e4f] shrink-0" />
-                <select
-                  value={monthFilter}
-                  onChange={(e) => {
-                    setMonthFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:border-[#0b6e4f] cursor-pointer"
-                  aria-label="Filter by Billing Month"
-                >
-                  <option value="">All Months ({tabRecords.length})</option>
-                  {monthFilterOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                {(monthFilter || search) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMonthFilter("");
-                      setSearch("");
-                      setPage(1);
-                    }}
-                    className="px-2.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            )}
-            {activeTab !== "all" && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs sm:ml-auto">
-                <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-[#063b2b] font-bold"
-                  title="Bill Not Ready + Bill Process + Bill Office Hold + Send to Supervisor + Bill Department Send"
-                >
-                  <span>Total Bills (Not Ready – Dept Send):</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#0b6e4f] text-white text-[11px] font-extrabold tabular-nums">
-                    {activePipelineBillCount}
-                  </span>
-                </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-300 text-sky-950 font-bold">
-                  <span>Bill Receive:</span>
-                  <span className="px-2 py-0.5 rounded-full bg-sky-700 text-white text-[11px] font-extrabold tabular-nums">
-                    {receivedPipelineBillCount}
-                  </span>
-                </div>
-              </div>
+            {activeTab !== "all" && (monthParam || search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                  if (monthParam) {
+                    router.push(`/bills?tab=${activeTab}`);
+                  }
+                }}
+                className="px-2.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Reset
+              </button>
             )}
             {activeTab === "all" && search && (
               <button
