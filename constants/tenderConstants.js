@@ -50,7 +50,7 @@ export const BILL_STATUS_LABELS = {
   [BILL_STATUS.BILL_PROCESS]: "Bill Process",
   [BILL_STATUS.BILL_HOLD]: "Bill Office Hold",
   [BILL_STATUS.BILL_SUPERVISOR]: "Send to Supervisor",
-  [BILL_STATUS.BILL_SENT]: "Bill Department",
+  [BILL_STATUS.BILL_SENT]: "Bill Department Send",
   [BILL_STATUS.BILL_RECEIVED]: "Bill Receive",
   [BILL_STATUS.BILL_OVERDUE]: "Over Due Time Tender",
 };

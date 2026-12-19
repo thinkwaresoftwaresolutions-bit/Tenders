@@ -335,7 +335,7 @@ export function PageContextBar() {
       },
       {
         section: "bill-not-ready",
-        label: `BILL DEPARTMENT (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_SENT).length})`,
+        label: `BILL DEPARTMENT SEND (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_SENT).length})`,
         href: "/bills?tab=sent",
       },
       {

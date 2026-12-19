@@ -90,6 +90,8 @@ function BillsContent() {
   const [supervisorModalBills, setSupervisorModalBills] = useState([]);
   const [supervisorBillNo, setSupervisorBillNo] = useState("");
   const [supervisorBillDate, setSupervisorBillDate] = useState("");
+  const [receiveModalBills, setReceiveModalBills] = useState([]);
+  const [receiveDraftsById, setReceiveDraftsById] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [savingInlineKey, setSavingInlineKey] = useState(null);
@@ -481,7 +483,7 @@ function BillsContent() {
         );
       }
       toast.success(
-        `${selectedBills.length} bill(s) moved to Bill Department.`
+        `${selectedBills.length} bill(s) moved to Bill Department Send.`
       );
       setSelectedIds([]);
     } catch (err) {
@@ -491,41 +493,121 @@ function BillsContent() {
     }
   };
 
-  const handleDirectReceiveSelected = async () => {
+  const handleDirectReceiveSelected = () => {
     if (selectedBills.length === 0) {
       toast.error("Please select at least one tender checkbox first.");
       return;
     }
+    const today = getTodayISO();
+    const initialDrafts = {};
+    selectedBills.forEach((bill) => {
+      const report =
+        billReportMap[makeBillReportDocId(bill.tenderId, bill.billingMonth)];
+      const existingRecv = Number(bill.receivedAmount || 0);
+      const reportCheque = Number(report?.bReceiveCheque || 0);
+      const defaultRCheque =
+        existingRecv === 0 && reportCheque > 0 ? String(reportCheque) : "";
+      const defaultTds =
+        Number(bill.tdsAmount || 0) > 0
+          ? String(bill.tdsAmount)
+          : Number(report?.bTds || 0) > 0
+          ? String(report.bTds)
+          : "0";
+      const defaultGst =
+        Number(bill.gstDeductionAmount || 0) > 0
+          ? String(bill.gstDeductionAmount)
+          : Number(report?.bGstDeduction || 0) > 0
+          ? String(report.bGstDeduction)
+          : "0";
+      const defaultDiff =
+        Number(bill.differenceAmount || 0) > 0
+          ? String(bill.differenceAmount)
+          : Number(report?.bDifference || 0) > 0
+          ? String(report.bDifference)
+          : "0";
+      initialDrafts[bill.id] = {
+        receivedDate: bill.lastReceivedDate || report?.bChequeDate || today,
+        receivedAmount: defaultRCheque,
+        tdsAmount: defaultTds,
+        gstDeductionAmount: defaultGst,
+        differenceAmount: defaultDiff,
+        paymentRefNumber: bill.paymentRefNumber || "",
+      };
+    });
+    setReceiveDraftsById(initialDrafts);
+    setReceiveModalBills(selectedBills);
+  };
+
+  const updateReceiveDraftField = (billId, field, value) => {
+    setReceiveDraftsById((prev) => ({
+      ...prev,
+      [billId]: {
+        ...(prev[billId] || {}),
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleConfirmSendToReceive = async (e) => {
+    e.preventDefault();
+    if (receiveModalBills.length === 0) return;
+
+    for (const bill of receiveModalBills) {
+      const d = receiveDraftsById[bill.id] || {};
+      const rCheque = Number(d.receivedAmount || 0);
+      const tds = Number(d.tdsAmount || 0);
+      const gst = Number(d.gstDeductionAmount || 0);
+      const diff = Number(d.differenceAmount || 0);
+      if (
+        !Number.isFinite(rCheque) ||
+        !Number.isFinite(tds) ||
+        !Number.isFinite(gst) ||
+        !Number.isFinite(diff) ||
+        rCheque < 0 ||
+        tds < 0 ||
+        gst < 0 ||
+        diff < 0
+      ) {
+        toast.error(`Valid non-negative payment values enter karein (${bill.tenderUniqueId}).`);
+        return;
+      }
+      if (!(rCheque > 0)) {
+        toast.error(
+          `Payment (R Cheque) aane ke baad hi Bill Receive me jayega (${bill.tenderUniqueId}).`
+        );
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const today = getTodayISO();
-      for (const bill of selectedBills) {
-        const report =
-          billReportMap[makeBillReportDocId(bill.tenderId, bill.billingMonth)];
-        const reportCheque = Number(report?.bReceiveCheque || 0);
-        const existingRecv = Number(bill.receivedAmount || 0);
-        const defaultRecv =
-          existingRecv > 0 ? 0 : reportCheque > 0 ? reportCheque : 0;
+      for (const bill of receiveModalBills) {
+        const d = receiveDraftsById[bill.id] || {};
+        const rCheque = Number(d.receivedAmount || 0);
+        const tds = Number(d.tdsAmount || 0);
+        const gst = Number(d.gstDeductionAmount || 0);
+        const diff = Number(d.differenceAmount || 0);
         await recordBillPayment(
           bill,
           {
-            receivedDate: report?.bChequeDate || today,
-            receivedAmount: defaultRecv,
-            tdsAmount: Number(bill.tdsAmount ?? report?.bTds ?? 0),
-            gstDeductionAmount: Number(
-              bill.gstDeductionAmount ?? report?.bGstDeduction ?? 0
-            ),
-            differenceAmount: Number(
-              bill.differenceAmount ?? report?.bDifference ?? 0
-            ),
-            paymentRefNumber: bill.paymentRefNumber || "Direct Receive",
-            remarks: "",
+            receivedDate: (d.receivedDate || "").trim() || today,
+            receivedAmount: rCheque,
+            tdsAmount: tds,
+            gstDeductionAmount: gst,
+            differenceAmount: diff,
+            paymentRefNumber: (d.paymentRefNumber || "").trim() || "Payment Received",
+            remarks: `R Cheque: ${rCheque}, TDS: ${tds}, GST: ${gst}, Diff: ${diff}`,
           },
           null,
           userProfile
         );
       }
-      toast.success(`${selectedBills.length} bill(s) moved to Bill Receive.`);
+      toast.success(
+        `${receiveModalBills.length} bill(s) payment recorded & moved to Bill Receive.`
+      );
+      setReceiveModalBills([]);
+      setReceiveDraftsById({});
       setSelectedIds([]);
     } catch (err) {
       toast.error(err?.message || "Failed to move to Bill Receive.");
@@ -672,7 +754,7 @@ function BillsContent() {
     },
     {
       key: "sent",
-      label: "Bill Department",
+      label: "Bill Department Send",
       count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT).length,
     },
     {
@@ -817,7 +899,7 @@ function BillsContent() {
                 : activeTab === "supervisor"
                 ? "No tenders in Send to Supervisor"
                 : activeTab === "sent"
-                ? "No tenders in Bill Department"
+                ? "No tenders in Bill Department Send"
                 : "No tenders in Bill Receive"
             }
             description={
@@ -832,8 +914,8 @@ function BillsContent() {
                 : activeTab === "supervisor"
                 ? "Select tenders in Bill Office Hold and click Send to Supervisor."
                 : activeTab === "sent"
-                ? "Select tenders in Send to Supervisor and click Send to Bill Department."
-                : "Select tenders in Bill Department and click Send to Bill Receive."
+                ? "Select tenders in Send to Supervisor and click Send to Bill Department Send."
+                : "Select tenders in Bill Department Send and click Send to Bill Receive."
             }
           />
         ) : activeTab === "received" ? (
@@ -1224,7 +1306,7 @@ function BillsContent() {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
               >
                 <span>
-                  SEND TO BILL DEPARTMENT{" "}
+                  SEND TO BILL DEPARTMENT SEND{" "}
                   {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
                 </span>
                 <ArrowRight className="h-4 w-4" />
@@ -1456,6 +1538,239 @@ function BillsContent() {
                 className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
               />
             </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Send to Bill Receive Modal (R Cheque, TDS, GST, Difference Required) */}
+      <Modal
+        isOpen={receiveModalBills.length > 0}
+        onClose={() => {
+          if (submitting) return;
+          setReceiveModalBills([]);
+        }}
+        title="Payment Details — Send to Bill Receive"
+        subtitle={
+          receiveModalBills.length === 1
+            ? `${receiveModalBills[0]?.tenderUniqueId} • Bill No: ${
+                receiveModalBills[0]?.billNumber || "-"
+              } • ${receiveModalBills[0]?.billingMonthLabel || ""}`
+            : `${receiveModalBills.length} Bills Selected from Bill Department Send`
+        }
+        size={receiveModalBills.length > 1 ? "xl" : "lg"}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setReceiveModalBills([])}
+              className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="receive-payment-form"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#2e7d32] hover:bg-[#236127] rounded-lg disabled:opacity-50"
+            >
+              {submitting ? "Saving..." : "Confirm Payment & Move to Bill Receive"}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="receive-payment-form"
+          onSubmit={handleConfirmSendToReceive}
+          className="space-y-4"
+        >
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#063b2b]">
+            <p className="font-semibold">
+              Payment aane ke baad hi bill Bill Receive me jayega.
+            </p>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Neeche har selected bill ke liye <strong>R Cheque</strong>,{" "}
+              <strong>TDS</strong>, <strong>GST</strong> aur{" "}
+              <strong>Difference</strong> fill karein.
+            </p>
+          </div>
+
+          <div className="space-y-3 max-h-[58vh] overflow-y-auto pr-1">
+            {receiveModalBills.map((bill) => {
+              const draft = receiveDraftsById[bill.id] || {};
+              const billAmt = Number(bill.billAmount || 0);
+              const existingRecv = Number(bill.receivedAmount || 0);
+              const rCheque = Number(draft.receivedAmount || 0);
+              const tds = Number(draft.tdsAmount || 0);
+              const gst = Number(draft.gstDeductionAmount || 0);
+              const diff = Number(draft.differenceAmount || 0);
+              const balance = billAmt - (existingRecv + rCheque + tds + gst + diff);
+
+              return (
+                <div
+                  key={bill.id}
+                  className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 text-xs">
+                    <div>
+                      <span className="font-mono font-bold text-[#0b6e4f]">
+                        {bill.tenderUniqueId}
+                      </span>
+                      <span className="mx-1.5 text-slate-400">•</span>
+                      <span className="font-semibold text-slate-800">
+                        Bill No: {bill.billNumber || "-"}
+                      </span>
+                      <span className="mx-1.5 text-slate-400">•</span>
+                      <span className="text-slate-600">
+                        {bill.departmentName}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-slate-600">
+                        Bill Amount:{" "}
+                        <strong className="text-slate-900">
+                          {formatCurrency(billAmt)}
+                        </strong>
+                      </span>
+                      <span className="text-slate-600">
+                        All Balance:{" "}
+                        <strong
+                          className={
+                            balance < 0 ? "text-rose-700" : "text-[#065f46]"
+                          }
+                        >
+                          {formatCurrency(balance)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        R Cheque (₹) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        required
+                        value={draft.receivedAmount ?? ""}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "receivedAmount",
+                            e.target.value
+                          )
+                        }
+                        placeholder="0"
+                        className="w-full px-2.5 py-1.5 text-sm font-semibold border border-emerald-400 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        TDS (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={draft.tdsAmount ?? "0"}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "tdsAmount",
+                            e.target.value
+                          )
+                        }
+                        placeholder="0"
+                        className="w-full px-2.5 py-1.5 text-sm font-semibold border border-slate-300 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        GST (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={draft.gstDeductionAmount ?? "0"}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "gstDeductionAmount",
+                            e.target.value
+                          )
+                        }
+                        placeholder="0"
+                        className="w-full px-2.5 py-1.5 text-sm font-semibold border border-slate-300 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Difference (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={draft.differenceAmount ?? "0"}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "differenceAmount",
+                            e.target.value
+                          )
+                        }
+                        placeholder="0"
+                        className="w-full px-2.5 py-1.5 text-sm font-semibold border border-slate-300 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Cheque Date
+                      </label>
+                      <input
+                        type="date"
+                        value={draft.receivedDate ?? ""}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "receivedDate",
+                            e.target.value
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Cheque / Ref No.
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.paymentRefNumber ?? ""}
+                        onChange={(e) =>
+                          updateReceiveDraftField(
+                            bill.id,
+                            "paymentRefNumber",
+                            e.target.value
+                          )
+                        }
+                        placeholder="e.g. CHQ-123"
+                        className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-300 bg-white rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </form>
       </Modal>
