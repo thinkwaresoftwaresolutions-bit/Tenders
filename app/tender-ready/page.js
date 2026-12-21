@@ -231,8 +231,8 @@ export default function TenderReadyPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            title="No tenders in Tender Ready"
-            description="Move tenders from Tender Fight (Bid Award) to prepare them for submission."
+            title="No tenders in Ready For Action"
+            description="Move tenders from Tender Search to prepare them for submission."
           />
         ) : (
           <div className="ledger-table-wrap">

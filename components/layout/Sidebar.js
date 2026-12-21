@@ -59,6 +59,8 @@ export function Sidebar({
       pathname.startsWith("/over-bill-date") ||
       pathname.startsWith("/overdue-tenders") ||
       pathname.startsWith("/staff-phones") ||
+      pathname.startsWith("/labour-records") ||
+      pathname.startsWith("/labour-attendance") ||
       pathname.startsWith("/emd") ||
       pathname.startsWith("/masters") ||
       pathname.startsWith("/users") ||

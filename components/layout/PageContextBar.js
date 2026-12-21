@@ -97,6 +97,9 @@ function getActiveSection(pathname, tab = "") {
   ) {
     return "tender-fight";
   }
+  if (pathname.startsWith("/tender-bid-award")) {
+    return "tender-bid-award";
+  }
   if (pathname.startsWith("/tender-receive")) {
     return "tender-run";
   }
@@ -120,6 +123,9 @@ function getActiveSection(pathname, tab = "") {
   if (pathname.startsWith("/over-bill-date")) return "over-bill-date";
   if (pathname.startsWith("/overdue-tenders")) return "overdue";
   if (pathname.startsWith("/staff-phones")) return "staff-phones";
+  if (pathname.startsWith("/labour-attendance")) return "labour-attendance";
+  if (pathname.startsWith("/labour-records/work")) return "labour-work";
+  if (pathname.startsWith("/labour-records")) return "labour-records";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/dashboard")) return "dashboard";
   if (pathname.startsWith("/masters")) return "masters";
@@ -135,9 +141,15 @@ function getActiveSection(pathname, tab = "") {
 
 function getPageTitle(pathname, tab) {
   if (pathname === "/dashboard") return "1. DASHBOARD";
-  if (pathname.startsWith("/tender-search")) return "1. TENDER FIGHT (BID AWARD)";
-  if (pathname.startsWith("/tender-ready")) return "2. TENDER READY";
-  if (pathname.startsWith("/tender-fill")) return "3. TENDER FILL";
+  if (pathname.startsWith("/tender-search")) return "1. TENDER SEARCH";
+  if (pathname.startsWith("/tender-ready")) return "2. READY FOR ACTION";
+  if (pathname.startsWith("/tender-fill")) {
+    if (tab === "technical-done") return "4. TECHNICAL DONE";
+    if (tab === "technical-not-done") return "5. TECHNICAL NOT DONE";
+    if (tab === "financial-open") return "6. FINANCIAL (OPEN)";
+    return "3. TENDER FILL";
+  }
+  if (pathname.startsWith("/tender-bid-award")) return "1. TENDER FIGHT (BID AWARD)";
   if (pathname.startsWith("/tender-receive")) {
     if (tab === "hold") return "2. TENDER HOLD";
     if (tab === "end") return "3. TENDER END";
@@ -158,9 +170,21 @@ function getPageTitle(pathname, tab) {
     }
     return "26 REPORT ALL MONTH";
   }
-  if (pathname.startsWith("/over-bill-date")) return "1. TENDER OVER BILL DATE";
+  if (pathname.startsWith("/over-bill-date")) return "1. VIEW BILL TIME LIMIT CROSS REPORT";
   if (pathname.startsWith("/overdue-tenders")) return "1. 100% END TENDER";
   if (pathname.startsWith("/staff-phones")) return "1. STAFFS PHONE NUMBER";
+  if (pathname.startsWith("/labour-attendance")) {
+    if (tab === "salary") return "2. SALARY SHEET";
+    if (tab === "neft") return "3. SALARY NEFT SHEET";
+    return "1. LABOUR ATTENDENCE";
+  }
+  if (pathname.startsWith("/labour-records/work")) {
+    if (tab === "due") return "2. DUE LABOUR DATA";
+    if (tab === "current") return "3. CURRENT LABOUR DATA";
+    if (tab === "left") return "4. LEFT LABOUR";
+    return "1. LABOUR JOINING FORM";
+  }
+  if (pathname.startsWith("/labour-records")) return "1. LABOUR RECORD";
   if (pathname.startsWith("/emd")) {
     if (tab === "receive") return "3. EMD RECEIVE";
     return "2. EMD APPLICATION SEND DEPT";
@@ -233,6 +257,7 @@ export function PageContextBar() {
 
   const tab = searchParams?.get("tab") || "";
   const monthParam = searchParams?.get("month") || "";
+  const tenderIdParam = searchParams?.get("tenderId") || "";
   const title = getPageTitle(pathname, tab);
 
   const particulars = useMemo(() => {
@@ -271,18 +296,46 @@ export function PageContextBar() {
     const items = [
       {
         section: "tender-fight",
-        label: `TENDER FIGHT (BID AWARD) (${countStatus(TENDER_STATUS.TENDER_SEARCH)})`,
+        label: `TENDER SEARCH (${countStatus(TENDER_STATUS.TENDER_SEARCH)})`,
         href: "/tender-search",
       },
       {
         section: "tender-fight",
-        label: `TENDER READY (${countStatus(TENDER_STATUS.TENDER_READY)})`,
+        label: `READY FOR ACTION (${countStatus(TENDER_STATUS.TENDER_READY)})`,
         href: "/tender-ready",
       },
       {
         section: "tender-fight",
         label: `TENDER FILL (${countStatus(TENDER_STATUS.TENDER_FILL)})`,
         href: "/tender-fill",
+      },
+      {
+        section: "tender-fight",
+        label: `TECHNICAL DONE (${countStatus(
+          TENDER_STATUS.TENDER_TECHNICAL_DONE
+        )})`,
+        href: "/tender-fill?tab=technical-done",
+      },
+      {
+        section: "tender-fight",
+        label: `TECHNICAL NOT DONE (${countStatus(
+          TENDER_STATUS.TENDER_TECHNICAL_NOT_DONE
+        )})`,
+        href: "/tender-fill?tab=technical-not-done",
+      },
+      {
+        section: "tender-fight",
+        label: `FINANCIAL (OPEN) (${countStatus(
+          TENDER_STATUS.TENDER_FINANCIAL_OPEN
+        )})`,
+        href: "/tender-fill?tab=financial-open",
+      },
+      {
+        section: "tender-bid-award",
+        label: `TENDER FIGHT (BID AWARD) (${countStatus(
+          TENDER_STATUS.TENDER_BID_AWARD
+        )})`,
+        href: "/tender-bid-award",
       },
       {
         section: "tender-run",
@@ -345,7 +398,7 @@ export function PageContextBar() {
       },
       {
         section: "over-bill-date",
-        label: `TENDER OVER BILL DATE (${overBillDateCount})`,
+        label: `VIEW BILL TIME LIMIT CROSS REPORT (${overBillDateCount})`,
         href: "/over-bill-date",
       },
       {
@@ -357,6 +410,13 @@ export function PageContextBar() {
         section: "staff-phones",
         label: `STAFFS PHONE NUMBER (${scopedTenders.length})`,
         href: "/staff-phones",
+      },
+      {
+        section: "labour-records",
+        label: `LABOUR RECORD (${
+          scopedBills.filter((b) => b.status !== BILL_STATUS.BILL_PENDING).length
+        })`,
+        href: "/labour-records",
       },
       {
         section: "tender-not-award",
@@ -393,12 +453,18 @@ export function PageContextBar() {
   const activeSection = getActiveSection(pathname, tab);
 
   const billStageMonthFilter = useMemo(() => {
-    if (activeSection !== "bill-not-ready") {
+    if (
+      activeSection !== "bill-not-ready" &&
+      activeSection !== "labour-attendance"
+    ) {
       return { total: 0, options: [] };
     }
     const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
     const stageBills = bills.filter((b) => {
       if (!matchesHubContext(b, hubContext)) return false;
+      if (activeSection === "labour-attendance") {
+        return b.status !== BILL_STATUS.BILL_PENDING;
+      }
       if (effectiveTab === "not-ready") {
         return (
           b.status === BILL_STATUS.BILL_NOT_READY ||
@@ -426,6 +492,28 @@ export function PageContextBar() {
     return { total: stageBills.length, options };
   }, [activeSection, tab, bills, hubContext]);
 
+  const labourRecordMonthParticulars = useMemo(() => {
+    const sentBills = bills.filter(
+      (b) =>
+        b.status !== BILL_STATUS.BILL_PENDING && matchesHubContext(b, hubContext)
+    );
+    const monthSet = new Set();
+    sentBills.forEach((b) => {
+      if (b.billingMonth && /^\d{4}-\d{2}$/.test(b.billingMonth)) {
+        monthSet.add(b.billingMonth);
+      }
+    });
+    const sortedMonths = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+    return sortedMonths.map((mk, idx) => {
+      const cnt = sentBills.filter((b) => b.billingMonth === mk).length;
+      return {
+        section: "labour-records",
+        label: `${idx + 1}. ${formatMonthLabel(mk).toUpperCase()} (${cnt})`,
+        href: `/labour-records?month=${mk}`,
+      };
+    });
+  }, [bills, hubContext]);
+
   const report26MonthParticulars = useMemo(() => {
     const pendingBills = bills.filter((b) => matchesHubContext(b, hubContext));
 
@@ -447,9 +535,52 @@ export function PageContextBar() {
     });
   }, [bills, hubContext]);
 
+  const labourAttendanceParticulars = useMemo(() => {
+    const mQuery = monthParam ? `&month=${monthParam}` : "";
+    return [
+      {
+        section: "labour-attendance",
+        label: "1. LABOUR ATTENDENCE",
+        href: `/labour-attendance?tab=attendance${mQuery}`,
+      },
+      {
+        section: "labour-attendance",
+        label: "2. SALARY SHEET",
+        href: `/labour-attendance?tab=salary${mQuery}`,
+      },
+      {
+        section: "labour-attendance",
+        label: "3. SALARY NEFT SHEET",
+        href: `/labour-attendance?tab=neft${mQuery}`,
+      },
+    ];
+  }, [monthParam]);
+
   const sectionParticulars = useMemo(() => {
     if (activeSection === "detail") {
       return [{ section: "detail", label: title, href: pathname }];
+    }
+    if (activeSection === "labour-work") {
+      const params = new URLSearchParams();
+      if (tenderIdParam) params.set("tenderId", tenderIdParam);
+      if (monthParam) params.set("month", monthParam);
+      const baseQuery = params.toString();
+      const prefix = baseQuery
+        ? `/labour-records/work?${baseQuery}`
+        : `/labour-records/work`;
+      const sep = prefix.includes("?") ? "&" : "?";
+      return [
+        { section: "labour-work", label: "1. LABOUR JOINING FORM", href: `${prefix}${sep}tab=joining` },
+        { section: "labour-work", label: "2. DUE LABOUR DATA", href: `${prefix}${sep}tab=due` },
+        { section: "labour-work", label: "3. CURRENT LABOUR DATA", href: `${prefix}${sep}tab=current` },
+        { section: "labour-work", label: "4. LEFT LABOUR", href: `${prefix}${sep}tab=left` },
+      ];
+    }
+    if (activeSection === "labour-attendance") {
+      return labourAttendanceParticulars;
+    }
+    if (activeSection === "labour-records") {
+      return labourRecordMonthParticulars;
     }
     if (activeSection === "report-26") {
       return report26MonthParticulars;
@@ -460,12 +591,38 @@ export function PageContextBar() {
         ...item,
         label: `${idx + 1}. ${item.label}`,
       }));
-  }, [particulars, activeSection, title, pathname, report26MonthParticulars]);
+  }, [particulars, activeSection, title, pathname, report26MonthParticulars, labourRecordMonthParticulars, labourAttendanceParticulars, tenderIdParam, monthParam]);
 
   // Match current route against active section particulars
   const currentValue = useMemo(() => {
     const normalizedPath =
       pathname && pathname !== "/" ? pathname.replace(/\/+$/, "") : pathname;
+    if (activeSection === "labour-work") {
+      const effectiveTab = tab || "joining";
+      const target = sectionParticulars.find((p) =>
+        p.href.includes(`tab=${effectiveTab}`)
+      );
+      return target ? target.href : sectionParticulars[0]?.href || "";
+    }
+    if (activeSection === "labour-attendance") {
+      const effectiveTab = tab || "attendance";
+      const target = sectionParticulars.find((p) =>
+        p.href.includes(`tab=${effectiveTab}`)
+      );
+      return target ? target.href : sectionParticulars[0]?.href || "";
+    }
+    if (activeSection === "labour-records") {
+      if (monthParam && monthParam !== "ALL") {
+        const targetHref = `/labour-records?month=${monthParam}`;
+        const match = sectionParticulars.find((p) => p.href === targetHref);
+        if (match) return match.href;
+      }
+      const currMatch = sectionParticulars.find(
+        (p) => p.href === `/labour-records?month=${getCurrentMonthKey()}`
+      );
+      if (currMatch) return currMatch.href;
+      return sectionParticulars[0]?.href || "";
+    }
     if (activeSection === "report-26") {
       if (monthParam) {
         const targetHref = `/bills?month=${monthParam}`;
@@ -554,13 +711,23 @@ export function PageContextBar() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeSection === "bill-not-ready" && (
+          {(activeSection === "bill-not-ready" ||
+            activeSection === "labour-attendance") && (
             <div className="bg-white border border-[#9fd4b1] rounded-lg px-2 py-0.5 text-xs shadow-2xs flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5 text-[#0b6e4f] shrink-0" />
               <select
                 value={monthParam}
                 onChange={(e) => {
                   const nextMonth = e.target.value;
+                  if (activeSection === "labour-attendance") {
+                    const effectiveTab = tab || "attendance";
+                    router.push(
+                      nextMonth
+                        ? `/labour-attendance?tab=${effectiveTab}&month=${nextMonth}`
+                        : `/labour-attendance?tab=${effectiveTab}`
+                    );
+                    return;
+                  }
                   const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
                   router.push(
                     nextMonth
@@ -571,7 +738,12 @@ export function PageContextBar() {
                 className="py-0.5 pr-1 text-xs font-semibold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
                 aria-label="Filter by Billing Month"
               >
-                <option value="">All Months ({billStageMonthFilter.total})</option>
+                {activeSection === "bill-not-ready" && (
+                  <option value="">All Months ({billStageMonthFilter.total})</option>
+                )}
+                {activeSection === "labour-attendance" && !monthParam && (
+                  <option value="">-- Select Month ({billStageMonthFilter.total}) --</option>
+                )}
                 {billStageMonthFilter.options.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}

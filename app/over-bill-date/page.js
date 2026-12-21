@@ -145,7 +145,7 @@ export default function TenderOverBillDatePage() {
             <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="text-xs text-slate-700">
               <p className="font-bold text-rose-900">
-                Auto Over Bill Date Alert (Bill Date Window Crossed)
+                View Bill Time Limit Cross Report (Bill Date Window Crossed)
               </p>
               <p className="text-[11px] text-slate-600 mt-0.5">
                 Jaise <strong>Bill Date: 25-7</strong> ka matlab bill amount har mahine ki{" "}
@@ -200,7 +200,7 @@ export default function TenderOverBillDatePage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={AlertTriangle}
-            title="No Over Bill Date Tenders"
+            title="No Bill Time Limit Cross Report Entries"
             description="Sabhi tenders ki Bill Amount date ke andar dal chuki hai ya koi bill date cross nahi hui hai."
           />
         ) : (

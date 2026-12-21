@@ -363,7 +363,7 @@ export default function DashboardPage() {
 
   const pipelineCards = [
     {
-      label: "1. TENDER FIGHT (BID AWARD)",
+      label: "1. TENDER SEARCH",
       value: stats.searchCount,
       icon: Search,
       href: "/tender-search",
@@ -371,7 +371,7 @@ export default function DashboardPage() {
       iconBg: "bg-sky-500 text-white",
     },
     {
-      label: "2. TENDER READY",
+      label: "2. READY FOR ACTION",
       value: stats.readyCount,
       icon: ClipboardCheck,
       href: "/tender-ready",
@@ -445,7 +445,7 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-[#063b2b] hover:bg-emerald-50 text-xs font-semibold shadow-xs transition-colors"
             >
               <Search className="h-3.5 w-3.5" />
-              Tender Fight (Bid Award)
+              Tender Search
             </Link>
             <Link
               href="/bills"
@@ -570,7 +570,7 @@ export default function DashboardPage() {
                   href="/tender-search"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0b6e4f] hover:underline"
                 >
-                  Open Tender Fight (Bid Award)
+                  Open Tender Search
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>

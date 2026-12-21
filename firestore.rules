@@ -156,5 +156,23 @@ service cloud.firestore {
       allow read: if isActiveUser();
       allow create, update, delete: if isActiveUser();
     }
+
+    // Labour Records
+    match /labourRecords/{labourId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isActiveUser();
+    }
+
+    // Labour Attendance
+    match /labourAttendance/{attId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isActiveUser();
+    }
+
+    // Labour Posts
+    match /labourPosts/{postId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isActiveUser();
+    }
   }
 }

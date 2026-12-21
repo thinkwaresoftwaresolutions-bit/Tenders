@@ -333,8 +333,8 @@ function BillsContent() {
       const skipped = selectedBills.length - pendingOnly.length;
       toast.success(
         skipped > 0
-          ? `${pendingOnly.length} bill(s) sent to Bill Not Ready (${skipped} already sent).`
-          : `${pendingOnly.length} bill(s) sent to Bill Not Ready.`
+          ? `${pendingOnly.length} tender(s) sent to Current Bill & Labour Record (${skipped} already sent).`
+          : `${pendingOnly.length} tender(s) sent to Current Bill & Labour Record.`
       );
       setSelectedIds([]);
     } catch (err) {
@@ -956,7 +956,7 @@ function BillsContent() {
               activeTab === "all"
                 ? `Select another month from the Particular dropdown above or send tenders from Tender Run.`
                 : activeTab === "not-ready"
-                ? "Select tenders in 26 Report All Month and click Send to Current Bill & Attendence."
+                ? "Select tenders in 26 Report All Month and click Send to Current Bill & Labour Record."
                 : activeTab === "process"
                 ? "Select tenders in Bill Not Ready and click Send to Bill Process."
                 : activeTab === "hold"
@@ -1296,7 +1296,7 @@ function BillsContent() {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
               >
                 <span>
-                  SEND TO CURRENT BILL &amp; ATTENDENCE{" "}
+                  SEND TO CURRENT BILL &amp; LABOUR RECORD{" "}
                   {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
                 </span>
                 <ArrowRight className="h-4 w-4" />

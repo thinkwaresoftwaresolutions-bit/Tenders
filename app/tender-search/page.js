@@ -366,7 +366,7 @@ export default function TenderSearchPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Search}
-            title="No tenders in Tender Fight (Bid Award)"
+            title="No tenders in Tender Search"
             description="Click 'Add Tender' to register a new tender opportunity."
           />
         ) : (
@@ -599,7 +599,7 @@ export default function TenderSearchPage() {
         onConfirm={handleBulkDelete}
         loading={submitting}
         title="Delete Selected Tenders"
-        message={`Are you sure you want to delete ${selectedIds.length} selected tender(s) from Tender Fight (Bid Award)?`}
+        message={`Are you sure you want to delete ${selectedIds.length} selected tender(s) from Tender Search?`}
         confirmText="Delete Selected"
       />
 

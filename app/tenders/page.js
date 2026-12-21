@@ -110,7 +110,7 @@ function TenderDetailContent() {
             className="inline-flex items-center gap-1.5 text-xs text-[#0b6e4f] hover:underline mt-2"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Tender Fight (Bid Award)
+            Back to Tender Search
           </Link>
         </div>
       ) : (

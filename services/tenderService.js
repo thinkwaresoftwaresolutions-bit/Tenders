@@ -711,6 +711,102 @@ export async function moveTendersToEnd(tenders, { remarks = "" } = {}, user) {
   );
 }
 
+export async function moveTendersToTechnicalDone(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_FILL,
+        TENDER_STATUS.TENDER_TECHNICAL_NOT_DONE,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_TECHNICAL_DONE,
+      dateField: "technicalDoneDate",
+      remarksField: "technicalRemarks",
+      actionName: "Moved to Technical Done",
+      remarks,
+      emptyError: "Select tenders in Tender Fill to move to Technical Done.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToTechnicalNotDone(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_FILL,
+        TENDER_STATUS.TENDER_TECHNICAL_DONE,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_TECHNICAL_NOT_DONE,
+      dateField: "technicalNotDoneDate",
+      remarksField: "technicalRemarks",
+      actionName: "Moved to Technical Not Done",
+      remarks,
+      emptyError:
+        "Select tenders in Tender Fill or Technical Done to move to Technical Not Done.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToFinancialOpen(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_FILL,
+        TENDER_STATUS.TENDER_TECHNICAL_DONE,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_FINANCIAL_OPEN,
+      dateField: "financialOpenDate",
+      remarksField: "financialRemarks",
+      actionName: "Moved to Financial (Open)",
+      remarks,
+      emptyError:
+        "Select tenders in Tender Fill or Technical Done to move to Financial (Open).",
+    },
+    user
+  );
+}
+
+export async function moveTendersToBidAward(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_FILL,
+        TENDER_STATUS.TENDER_TECHNICAL_DONE,
+        TENDER_STATUS.TENDER_FINANCIAL_OPEN,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_BID_AWARD,
+      dateField: "resultDate",
+      remarksField: "resultRemarks",
+      actionName: "Moved to Tender Fight (Bid Award)",
+      remarks,
+      emptyError:
+        "Select tenders from Tender Fill, Technical Done, or Financial (Open) to move to Tender Fight (Bid Award).",
+    },
+    user
+  );
+}
+
 export async function bulkMoveToReady(tenders, { readyDate, remarks }, user) {
   const eligible = tenders.filter((t) => t.status === TENDER_STATUS.TENDER_SEARCH);
   if (eligible.length === 0) {
@@ -1051,10 +1147,18 @@ export async function markTenderReceiveRun(
     securityDepositAmount: 0,
   };
 
+  const allowedWinFrom = [
+    TENDER_STATUS.TENDER_FILL,
+    TENDER_STATUS.TENDER_TECHNICAL_DONE,
+    TENDER_STATUS.TENDER_FINANCIAL_OPEN,
+    TENDER_STATUS.TENDER_BID_AWARD,
+  ];
   if (!isFirebaseConfigured || !db) {
     const current = getLocalDoc(COLLECTION, tender.id);
-    if (!current || current.status !== TENDER_STATUS.TENDER_FILL) {
-      throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+    if (!current || !allowedWinFrom.includes(current.status)) {
+      throw new Error(
+        "Tender result has already been recorded or tender is not in Tender Fill / Technical / Financial stage."
+      );
     }
     const firstSplitMeta =
       billCount > 1
@@ -1093,8 +1197,10 @@ export async function markTenderReceiveRun(
       const snap = await transaction.get(tRef);
       if (!snap.exists()) throw new Error("Tender not found.");
       const sourceData = snap.data();
-      if (sourceData.status !== TENDER_STATUS.TENDER_FILL) {
-        throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+      if (!allowedWinFrom.includes(sourceData.status)) {
+        throw new Error(
+          "Tender result has already been recorded or tender is not in Tender Fill / Technical / Financial stage."
+        );
       }
       const firstSplitMeta =
         billCount > 1
@@ -1202,10 +1308,19 @@ export async function markTenderNotReceive(tender, { resultDate, remarks }, user
     createdByName: user?.name || user?.email || "User",
   };
 
+  const allowedLostFrom = [
+    TENDER_STATUS.TENDER_FILL,
+    TENDER_STATUS.TENDER_TECHNICAL_DONE,
+    TENDER_STATUS.TENDER_TECHNICAL_NOT_DONE,
+    TENDER_STATUS.TENDER_FINANCIAL_OPEN,
+    TENDER_STATUS.TENDER_BID_AWARD,
+  ];
   if (!isFirebaseConfigured || !db) {
     const current = getLocalDoc(COLLECTION, tender.id);
-    if (!current || current.status !== TENDER_STATUS.TENDER_FILL) {
-      throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+    if (!current || !allowedLostFrom.includes(current.status)) {
+      throw new Error(
+        "Tender result has already been recorded or tender is not in Tender Fill / Technical / Financial stage."
+      );
     }
     updateLocalDoc(COLLECTION, tender.id, {
       status: TENDER_STATUS.TENDER_NOT_RECEIVE,
@@ -1225,8 +1340,10 @@ export async function markTenderNotReceive(tender, { resultDate, remarks }, user
       const snap = await transaction.get(tRef);
       if (!snap.exists()) throw new Error("Tender not found.");
       const currentStatus = snap.data().status;
-      if (currentStatus !== TENDER_STATUS.TENDER_FILL) {
-        throw new Error("Tender result has already been recorded or tender is not in Tender Fill.");
+      if (!allowedLostFrom.includes(currentStatus)) {
+        throw new Error(
+          "Tender result has already been recorded or tender is not in Tender Fill / Technical / Financial stage."
+        );
       }
 
       transaction.update(tRef, {

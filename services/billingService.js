@@ -283,6 +283,10 @@ export async function moveBillToCurrent(
   );
 }
 
+export function isTenderInLabourRecord(tender) {
+  return Boolean(tender?.sentToLabourRecord);
+}
+
 export async function moveBillToNotReady(
   bill,
   { notReadyDate = "", remarks = "" } = {},
@@ -295,11 +299,28 @@ export async function moveBillToNotReady(
       dateField: "notReadyDate",
       remarksField: "notReadyRemarks",
       actionDate: notReadyDate,
-      actionLabel: `Moved to Bill Not Ready (${bill.billingMonthLabel})`,
+      actionLabel: `Sent to Current Bill & Labour Record (${bill.billingMonthLabel})`,
       remarks,
     },
     user
   );
+
+  if (bill?.tenderId) {
+    try {
+      if (!isFirebaseConfigured || !db) {
+        updateLocalDoc("tenders", bill.tenderId, {
+          sentToLabourRecord: true,
+        });
+      } else {
+        await updateDoc(doc(db, "tenders", bill.tenderId), {
+          sentToLabourRecord: true,
+          sentToLabourRecordAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      console.warn("Labour record tender flag sync warning:", err?.message || err);
+    }
+  }
 }
 
 export async function moveBillToProcess(
