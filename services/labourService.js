@@ -13,6 +13,7 @@ import {
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "@/lib/firebase";
 import { buildRecordPartnerFields } from "@/services/partnerService";
+import { uploadFileToStorage, deleteFileFromStorage } from "@/services/storageService";
 import {
   deleteLocalDoc,
   getLocalDoc,
@@ -47,16 +48,24 @@ export const LABOUR_JOINING_POINT_KEYS = [
   { key: "designation", label: "13. POST" },
 ];
 
+const PF_POINT_KEYS = new Set(["uanNumber", "pfNumber", "esicNumber"]);
+
 export function hasAnyLabourJoiningInput(data = {}) {
-  return LABOUR_JOINING_POINT_KEYS.some(
-    ({ key }) => String(data?.[key] || "").trim() !== ""
+  return (
+    LABOUR_JOINING_POINT_KEYS.some(
+      ({ key }) => String(data?.[key] || "").trim() !== ""
+    ) ||
+    String(data?.aadharDocUrl || "").trim() !== "" ||
+    String(data?.bankDocUrl || "").trim() !== ""
   );
 }
 
 export function getMissingJoiningFields(data = {}) {
-  return LABOUR_JOINING_POINT_KEYS.filter(
-    ({ key }) => String(data?.[key] || "").trim() === ""
-  ).map((item) => item.label);
+  const isPfNo = data?.pfApplicable === "NO";
+  return LABOUR_JOINING_POINT_KEYS.filter(({ key }) => {
+    if (isPfNo && PF_POINT_KEYS.has(key)) return false;
+    return String(data?.[key] || "").trim() === "";
+  }).map((item) => item.label);
 }
 
 export function isLabourFormComplete(data = {}) {
@@ -77,6 +86,9 @@ function buildPayload(data = {}) {
   const isLeft = data.stage === LABOUR_STAGE.LEFT || data.status === "INACTIVE";
   const complete = isLabourFormComplete(data);
 
+  const isPfNo = data.pfApplicable === "NO";
+  const pfApplicable = isPfNo ? "NO" : "YES";
+
   return {
     serialNumber: Number.isFinite(snNum) && snNum > 0 ? snNum : 0,
     tenderId: data.tenderId || "",
@@ -90,14 +102,21 @@ function buildPayload(data = {}) {
     workTypeName: (data.workTypeName || "").trim(),
     location: (data.location || "").trim(),
     photoUrl: (data.photoUrl || "").trim(),
-    uanNumber: (data.uanNumber || "").trim(),
-    pfNumber: (data.pfNumber || "").trim(),
-    esicNumber: (data.esicNumber || "").trim(),
+    pfApplicable,
+    uanNumber: isPfNo ? "" : (data.uanNumber || "").trim(),
+    pfNumber: isPfNo ? "" : (data.pfNumber || "").trim(),
+    esicNumber: isPfNo ? "" : (data.esicNumber || "").trim(),
     aadharNumber: (data.aadharNumber || "").trim(),
+    aadharDocUrl: (data.aadharDocUrl || "").trim(),
+    aadharDocPath: (data.aadharDocPath || "").trim(),
+    aadharDocName: (data.aadharDocName || "").trim(),
     dob: (data.dob || "").trim(),
     mobile: (data.mobile || "").trim(),
     ifscCode: (data.ifscCode || "").trim().toUpperCase(),
     bankAccountNo: (data.bankAccountNo || "").trim(),
+    bankDocUrl: (data.bankDocUrl || "").trim(),
+    bankDocPath: (data.bankDocPath || "").trim(),
+    bankDocName: (data.bankDocName || "").trim(),
     labourName: (data.labourName || "").trim(),
     fatherName: (data.fatherName || "").trim(),
     designation: (data.designation || "").trim(),
@@ -165,12 +184,40 @@ export function subscribeToTenderLabourRecords(tenderId, callback) {
   );
 }
 
-export async function createLabourRecord(data, user) {
-  if (!hasAnyLabourJoiningInput(data)) {
+async function resolveDocUploads(data, { aadharFile, bankFile } = {}) {
+  const folderBase = `labour/${data.tenderUniqueId || data.tenderId || "general"}`;
+  const docUpdates = {};
+
+  if (aadharFile) {
+    if (data.aadharDocPath) {
+      await deleteFileFromStorage(data.aadharDocPath).catch(() => {});
+    }
+    const up = await uploadFileToStorage(aadharFile, `${folderBase}/aadhar`);
+    docUpdates.aadharDocUrl = up.url;
+    docUpdates.aadharDocPath = up.path;
+    docUpdates.aadharDocName = up.name;
+  }
+
+  if (bankFile) {
+    if (data.bankDocPath) {
+      await deleteFileFromStorage(data.bankDocPath).catch(() => {});
+    }
+    const up = await uploadFileToStorage(bankFile, `${folderBase}/bank`);
+    docUpdates.bankDocUrl = up.url;
+    docUpdates.bankDocPath = up.path;
+    docUpdates.bankDocName = up.name;
+  }
+
+  return docUpdates;
+}
+
+export async function createLabourRecord(data, user, files = {}) {
+  if (!hasAnyLabourJoiningInput(data) && !files?.aadharFile && !files?.bankFile) {
     throw new Error("Kam se kam ek field (jaise Name, Mobile ya UAN) fill karein.");
   }
 
-  const base = buildPayload(data);
+  const uploadedDocs = await resolveDocUploads(data, files);
+  const base = buildPayload({ ...data, ...uploadedDocs });
   const record = {
     ...base,
     createdBy: user?.uid || "",
@@ -189,13 +236,14 @@ export async function createLabourRecord(data, user) {
   return { id: ref.id, ...record };
 }
 
-export async function updateLabourRecord(id, data, user) {
+export async function updateLabourRecord(id, data, user, files = {}) {
   if (!id) throw new Error("Invalid labour record ID.");
-  if (!hasAnyLabourJoiningInput(data)) {
+  if (!hasAnyLabourJoiningInput(data) && !files?.aadharFile && !files?.bankFile) {
     throw new Error("Kam se kam ek field (jaise Name, Mobile ya UAN) fill karein.");
   }
 
-  const base = buildPayload(data);
+  const uploadedDocs = await resolveDocUploads(data, files);
+  const base = buildPayload({ ...data, ...uploadedDocs });
   const updates = {
     ...base,
     updatedBy: user?.uid || "",

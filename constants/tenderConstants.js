@@ -10,6 +10,9 @@ export const TENDER_STATUS = {
   TENDER_HOLD: "TENDER_HOLD",
   TENDER_END: "TENDER_END",
   TENDER_FINAL_END: "TENDER_FINAL_END",
+  TENDER_MAKE_APPLICATION: "TENDER_MAKE_APPLICATION",
+  TENDER_APP_SENT: "TENDER_APP_SENT",
+  TENDER_AMOUNT_RECEIVED: "TENDER_AMOUNT_RECEIVED",
   TENDER_NOT_RECEIVE: "TENDER_NOT_RECEIVE",
 };
 
@@ -25,6 +28,9 @@ export const TENDER_STATUS_LABELS = {
   [TENDER_STATUS.TENDER_HOLD]: "Tender Hold",
   [TENDER_STATUS.TENDER_END]: "Tender End",
   [TENDER_STATUS.TENDER_FINAL_END]: "100% End",
+  [TENDER_STATUS.TENDER_MAKE_APPLICATION]: "Make Application",
+  [TENDER_STATUS.TENDER_APP_SENT]: "Application Department Send",
+  [TENDER_STATUS.TENDER_AMOUNT_RECEIVED]: "Amount Received",
   [TENDER_STATUS.TENDER_NOT_RECEIVE]: "Tender Fight (Not Award)",
 };
 
@@ -40,6 +46,9 @@ export const TENDER_STATUS_COLORS = {
   [TENDER_STATUS.TENDER_HOLD]: "bg-amber-50 text-amber-700 border-amber-200",
   [TENDER_STATUS.TENDER_END]: "bg-rose-50 text-rose-700 border-rose-200",
   [TENDER_STATUS.TENDER_FINAL_END]: "bg-rose-100 text-rose-900 border-rose-300",
+  [TENDER_STATUS.TENDER_MAKE_APPLICATION]: "bg-amber-50 text-amber-900 border-amber-300",
+  [TENDER_STATUS.TENDER_APP_SENT]: "bg-indigo-50 text-indigo-900 border-indigo-300",
+  [TENDER_STATUS.TENDER_AMOUNT_RECEIVED]: "bg-emerald-100 text-[#065f46] border-emerald-300",
   [TENDER_STATUS.TENDER_NOT_RECEIVE]: "bg-rose-50 text-rose-700 border-rose-200",
 };
 

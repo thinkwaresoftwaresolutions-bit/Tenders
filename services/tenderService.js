@@ -658,6 +658,74 @@ export async function moveTendersToFinalEnd(tenders, { remarks = "" } = {}, user
   );
 }
 
+export async function moveTendersToMakeApplication(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [TENDER_STATUS.TENDER_FINAL_END],
+      nextStatus: TENDER_STATUS.TENDER_MAKE_APPLICATION,
+      dateField: "makeApplicationDate",
+      remarksField: "makeApplicationRemarks",
+      actionName: "Moved to Make Application",
+      remarks,
+      emptyError: "Select tenders in 100% End to move to Make Application.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToAppSent(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_FINAL_END,
+        TENDER_STATUS.TENDER_MAKE_APPLICATION,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_APP_SENT,
+      dateField: "appSentDate",
+      remarksField: "appSentRemarks",
+      actionName: "Moved to Application Department Send",
+      remarks,
+      emptyError:
+        "Select tenders in Make Application to send to Department.",
+    },
+    user
+  );
+}
+
+export async function moveTendersToAmountReceived(
+  tenders,
+  { remarks = "" } = {},
+  user
+) {
+  return bulkTransitionTenderStage(
+    tenders,
+    {
+      allowedFrom: [
+        TENDER_STATUS.TENDER_MAKE_APPLICATION,
+        TENDER_STATUS.TENDER_APP_SENT,
+      ],
+      nextStatus: TENDER_STATUS.TENDER_AMOUNT_RECEIVED,
+      dateField: "amountReceivedDate",
+      remarksField: "amountReceivedRemarks",
+      actionName: "Marked Amount Received",
+      remarks,
+      emptyError:
+        "Select tenders in Application Department Send to mark Amount Received.",
+    },
+    user
+  );
+}
+
 export async function resumeTendersToRun(
   tenders,
   { tenderEndDate = "", holdDays = null, holdEndDate = undefined, remarks = "" } = {},

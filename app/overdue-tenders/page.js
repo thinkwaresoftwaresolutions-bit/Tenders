@@ -1,12 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
-import {
-  Clock,
-  Search,
-  Eye,
-} from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Clock, Search, Eye, ArrowRight } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   useHubContext,
@@ -25,25 +22,40 @@ import {
   resolvePageSize,
 } from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/contexts/ToastContext";
+import { TENDER_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import {
-  TENDER_STATUS,
-  USER_ROLES,
-} from "@/constants/tenderConstants";
-import { subscribeToTenders, filterTendersForUser } from "@/services/tenderService";
+  subscribeToTenders,
+  filterTendersForUser,
+  moveTendersToMakeApplication,
+  moveTendersToAppSent,
+  moveTendersToAmountReceived,
+} from "@/services/tenderService";
 import { subscribeToBillingRecords } from "@/services/billingService";
-import {
-  formatCurrency,
-  formatDate,
-} from "@/utils/formatters";
+import { formatCurrency, formatDate } from "@/utils/formatters";
 
-export default function OverdueTendersPage() {
+function OverdueTendersContent() {
+  const searchParams = useSearchParams();
   const { userProfile } = useAuth();
+  const toast = useToast();
   const hubContext = useHubContext();
+
+  const rawTab = searchParams?.get("tab") || "final-end";
+  const activeTab = [
+    "final-end",
+    "make-application",
+    "app-sent",
+    "amount-received",
+  ].includes(rawTab)
+    ? rawTab
+    : "final-end";
 
   const [tenders, setTenders] = useState([]);
   const [bills, setBills] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const [reportItem, setReportItem] = useState(null);
   const [pageSize, setPageSize] = useState(10);
@@ -93,44 +105,49 @@ export default function OverdueTendersPage() {
     };
   }, [userProfile]);
 
-  const overdueEntries = useMemo(() => {
-    const entries = [];
-    tenders.forEach((t) => {
-      if (t.status === TENDER_STATUS.TENDER_FINAL_END) {
-        entries.push({
-          rowKey: `tender_${t.id}`,
-          sourceType: "TENDER",
-          bill: null,
-          tender: t,
-          tenderId: t.id,
-          uniqueId: t.uniqueId,
-          tenderNumber: t.tenderNumber,
-          firmName: t.firmName,
-          partnerName: t.partnerName || "",
-          departmentName: t.departmentName,
-          location: t.location || "",
-          amount: Number(t.tenderValue || 0),
-          startDate: t.tenderStartDate || "",
-          endDate: t.tenderEndDate || "",
-          finalEndDate: t.tenderFinalEndDate || "",
-          status: t.status,
-          statusType: "tender",
-        });
-      }
-    });
+  const activeStatus =
+    activeTab === "make-application"
+      ? TENDER_STATUS.TENDER_MAKE_APPLICATION
+      : activeTab === "app-sent"
+      ? TENDER_STATUS.TENDER_APP_SENT
+      : activeTab === "amount-received"
+      ? TENDER_STATUS.TENDER_AMOUNT_RECEIVED
+      : TENDER_STATUS.TENDER_FINAL_END;
 
-    return entries.sort((a, b) =>
-      String(b.finalEndDate || b.endDate || "").localeCompare(
-        String(a.finalEndDate || a.endDate || "")
-      )
-    );
-  }, [tenders]);
+  const overdueEntries = useMemo(() => {
+    return tenders
+      .filter((t) => t.status === activeStatus)
+      .map((t) => ({
+        rowKey: `tender_${t.id}`,
+        tender: t,
+        tenderId: t.id,
+        uniqueId: t.uniqueId,
+        tenderNumber: t.tenderNumber,
+        firmName: t.firmName,
+        partnerName: t.partnerName || "",
+        departmentName: t.departmentName,
+        location: t.location || "",
+        amount: Number(t.tenderValue || 0),
+        startDate: t.tenderStartDate || "",
+        endDate: t.tenderEndDate || "",
+        finalEndDate: t.tenderFinalEndDate || "",
+        makeApplicationDate: t.makeApplicationDate || "",
+        appSentDate: t.appSentDate || "",
+        amountReceivedDate: t.amountReceivedDate || "",
+        status: t.status,
+        statusType: "tender",
+      }))
+      .sort((a, b) =>
+        String(b.finalEndDate || b.endDate || "").localeCompare(
+          String(a.finalEndDate || a.endDate || "")
+        )
+      );
+  }, [tenders, activeStatus]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return overdueEntries.filter((item) => {
-      const target = item.tender || item.bill;
-      if (!matchesHubContext(target, hubContext)) return false;
+      if (!matchesHubContext(item.tender, hubContext)) return false;
       return (
         !q ||
         (item.uniqueId || "").toLowerCase().includes(q) ||
@@ -148,9 +165,78 @@ export default function OverdueTendersPage() {
     page * effectivePageSize
   );
 
+  const selectedTenders = useMemo(
+    () =>
+      filtered
+        .filter((item) => selectedIds.includes(item.tenderId))
+        .map((item) => item.tender),
+    [filtered, selectedIds]
+  );
+
+  const allVisibleSelected =
+    paginated.length > 0 &&
+    paginated.every((item) => selectedIds.includes(item.tenderId));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(paginated.map((item) => item.tenderId));
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      const merged = new Set([
+        ...selectedIds,
+        ...paginated.map((item) => item.tenderId),
+      ]);
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const toggleRow = (tenderId) => {
+    setSelectedIds((prev) =>
+      prev.includes(tenderId)
+        ? prev.filter((x) => x !== tenderId)
+        : [...prev, tenderId]
+    );
+  };
+
+  const handleStageTransition = async (action) => {
+    if (selectedTenders.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      let count = 0;
+      let label = "";
+      if (action === "MAKE_APP") {
+        count = await moveTendersToMakeApplication(
+          selectedTenders,
+          {},
+          userProfile
+        );
+        label = "2. Make Application";
+      } else if (action === "APP_SENT") {
+        count = await moveTendersToAppSent(selectedTenders, {}, userProfile);
+        label = "3. Application Department Send";
+      } else if (action === "RECEIVED") {
+        count = await moveTendersToAmountReceived(
+          selectedTenders,
+          {},
+          userProfile
+        );
+        label = "4. Amount Received";
+      }
+      toast.success(`${count} tender(s) moved to ${label}.`);
+      setSelectedIds([]);
+    } catch (err) {
+      toast.error(err?.message || "Failed to update stage.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <DashboardShell>
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative max-w-md flex-1">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -181,8 +267,16 @@ export default function OverdueTendersPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Clock}
-            title="No 100% End Tenders"
-            description="Tenders sent from Tender End via the 100% END button will appear here."
+            title={`No tenders in ${
+              activeTab === "make-application"
+                ? "2. Make Application"
+                : activeTab === "app-sent"
+                ? "3. Application Department Send"
+                : activeTab === "amount-received"
+                ? "4. Amount Received"
+                : "1. 100% End Tender"
+            }`}
+            description="Previous stage se checkbox select karke bhejne par tenders yahan show honge."
           />
         ) : (
           <div className="ledger-table-wrap">
@@ -190,6 +284,15 @@ export default function OverdueTendersPage() {
               <table className="ledger-table">
                 <thead>
                   <tr className="ledger-num-row">
+                    <th className="w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        className="rounded border-slate-500 text-[#0b6e4f]"
+                        title="Select All"
+                      />
+                    </th>
                     <th>S.No</th>
                     <th>1</th>
                     <th>2</th>
@@ -201,35 +304,51 @@ export default function OverdueTendersPage() {
                     <th>8</th>
                   </tr>
                   <tr className="ledger-head-row">
+                    <th className="w-10 text-center">Sel</th>
                     <th>SN</th>
                     <th>Unique ID</th>
                     <th>Tender No.</th>
                     <th>Firm &amp; Partner</th>
                     <th>Department &amp; Location</th>
                     <th className="text-right">Amount</th>
-                    <th>Start, End &amp; 100% End Date</th>
+                    <th>Dates</th>
                     <th>Stage / Status</th>
                     <th className="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr className="ledger-total-row">
+                    <td />
                     <td>TOTAL</td>
-                    <td colSpan={4}>
-                      {filtered.length} 100% End Tender(s)
-                    </td>
+                    <td colSpan={4}>{filtered.length} Tender(s)</td>
                     <td className="text-right whitespace-nowrap">
-                      {formatCurrency(filtered.reduce((s, x) => s + Number(x.amount || 0), 0))}
+                      {formatCurrency(
+                        filtered.reduce((s, x) => s + Number(x.amount || 0), 0)
+                      )}
                     </td>
-                    <td colSpan={3} className="text-center">-</td>
+                    <td colSpan={3} className="text-center">
+                      -
+                    </td>
                   </tr>
                   {paginated.map((item, idx) => (
                     <tr key={item.rowKey}>
+                      <td className="text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(item.tenderId)}
+                          onChange={() => toggleRow(item.tenderId)}
+                          className="rounded border-slate-300 text-[#0b6e4f]"
+                        />
+                      </td>
                       <td className="text-slate-500 font-semibold text-center">
-                        {filtered.length - ((page - 1) * effectivePageSize + idx)}
+                        {filtered.length -
+                          ((page - 1) * effectivePageSize + idx)}
                       </td>
                       <td className="font-mono font-semibold text-[#0b6e4f] whitespace-nowrap">
-                        <Link href={`/tenders?id=${item.tenderId}`} className="hover:underline">
+                        <Link
+                          href={`/tenders?id=${item.tenderId}`}
+                          className="hover:underline"
+                        >
                           {item.uniqueId}
                         </Link>
                       </td>
@@ -237,7 +356,9 @@ export default function OverdueTendersPage() {
                         {item.tenderNumber}
                       </td>
                       <td>
-                        <div className="font-medium text-slate-800">{item.firmName}</div>
+                        <div className="font-medium text-slate-800">
+                          {item.firmName}
+                        </div>
                         <div className="text-[11px] text-slate-500">
                           {item.partnerName || "Direct"}
                         </div>
@@ -267,15 +388,32 @@ export default function OverdueTendersPage() {
                             100% END: {formatDate(item.finalEndDate)}
                           </div>
                         )}
+                        {item.makeApplicationDate && (
+                          <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
+                            MAKE APP: {formatDate(item.makeApplicationDate)}
+                          </div>
+                        )}
+                        {item.appSentDate && (
+                          <div className="text-[10px] font-semibold text-indigo-800 mt-0.5">
+                            DEPT SEND: {formatDate(item.appSentDate)}
+                          </div>
+                        )}
+                        {item.amountReceivedDate && (
+                          <div className="text-[10px] font-semibold text-[#065f46] mt-0.5">
+                            RECEIVED: {formatDate(item.amountReceivedDate)}
+                          </div>
+                        )}
                       </td>
                       <td>
-                        <StatusBadge status={item.status} type={item.statusType} />
+                        <StatusBadge
+                          status={item.status}
+                          type={item.statusType}
+                        />
                       </td>
                       <td className="text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <TenderBillReportButton
                             tenderId={item.tenderId}
-                            billingMonth={item.bill?.billingMonth || ""}
                             onSelectReport={(sheetId) =>
                               setReportItem({ item, sheetId })
                             }
@@ -307,6 +445,60 @@ export default function OverdueTendersPage() {
           </div>
         )}
 
+        {activeTab !== "amount-received" && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
+            {activeTab === "final-end" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleStageTransition("MAKE_APP")}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <span>
+                  SEND TO MAKE APPLICATION{" "}
+                  {selectedTenders.length > 0
+                    ? `(${selectedTenders.length})`
+                    : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "make-application" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleStageTransition("APP_SENT")}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <span>
+                  SEND TO APPLICATION DEPARTMENT SEND{" "}
+                  {selectedTenders.length > 0
+                    ? `(${selectedTenders.length})`
+                    : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+
+            {activeTab === "app-sent" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleStageTransition("RECEIVED")}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#063b2b] hover:bg-[#0b5a41] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <span>
+                  SEND TO AMOUNT RECEIVED{" "}
+                  {selectedTenders.length > 0
+                    ? `(${selectedTenders.length})`
+                    : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <TenderBillReportModal
@@ -314,7 +506,6 @@ export default function OverdueTendersPage() {
         onClose={() => setReportItem(null)}
         tenderId={reportItem?.item?.tenderId}
         initialSheet={reportItem?.sheetId || "A"}
-        defaultMonth={reportItem?.item?.bill?.billingMonth || ""}
         tenderInfo={
           reportItem?.item?.tender ||
           (reportItem?.item
@@ -332,5 +523,13 @@ export default function OverdueTendersPage() {
         bills={bills}
       />
     </DashboardShell>
+  );
+}
+
+export default function OverdueTendersPage() {
+  return (
+    <Suspense fallback={<LoadingSpinner label="Loading 100% End stages..." />}>
+      <OverdueTendersContent />
+    </Suspense>
   );
 }

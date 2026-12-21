@@ -268,14 +268,21 @@ function buildEmptyJoiningForm(nextSerial = 1) {
   return {
     serialNumber: String(nextSerial),
     photoUrl: "",
+    pfApplicable: "NO",
     uanNumber: "",
     pfNumber: "",
     esicNumber: "",
     aadharNumber: "",
+    aadharDocUrl: "",
+    aadharDocPath: "",
+    aadharDocName: "",
     dob: "",
     mobile: "",
     ifscCode: "",
     bankAccountNo: "",
+    bankDocUrl: "",
+    bankDocPath: "",
+    bankDocName: "",
     labourName: "",
     fatherName: "",
     designation: "",
@@ -356,6 +363,8 @@ function LabourWorkContent() {
   }, [labourList]);
 
   const [joiningForm, setJoiningForm] = useState(() => buildEmptyJoiningForm(1));
+  const [aadharFile, setAadharFile] = useState(null);
+  const [bankFile, setBankFile] = useState(null);
   const [joiningModalOpen, setJoiningModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [savingForm, setSavingForm] = useState(false);
@@ -474,8 +483,11 @@ function LabourWorkContent() {
     [joiningForm]
   );
   const anyInputInForm = useMemo(
-    () => hasAnyLabourJoiningInput(joiningForm),
-    [joiningForm]
+    () =>
+      hasAnyLabourJoiningInput(joiningForm) ||
+      Boolean(aadharFile) ||
+      Boolean(bankFile),
+    [joiningForm, aadharFile, bankFile]
   );
 
   const menus = [
@@ -608,7 +620,7 @@ function LabourWorkContent() {
       toast.error("Valid tender not loaded.");
       return;
     }
-    if (!hasAnyLabourJoiningInput(joiningForm)) {
+    if (!hasAnyLabourJoiningInput(joiningForm) && !aadharFile && !bankFile) {
       toast.error("Kam se kam ek field (jaise Name, Mobile ya UAN) fill karein.");
       return;
     }
@@ -645,8 +657,9 @@ function LabourWorkContent() {
         location: tender.location || "",
       };
 
+      const files = { aadharFile, bankFile };
       if (editingRecord) {
-        await updateLabourRecord(editingRecord.id, payload, userProfile);
+        await updateLabourRecord(editingRecord.id, payload, userProfile, files);
         toast.success(
           complete
             ? `Form complete! ${
@@ -658,7 +671,7 @@ function LabourWorkContent() {
         );
         setEditingRecord(null);
       } else {
-        await createLabourRecord(payload, userProfile);
+        await createLabourRecord(payload, userProfile, files);
         toast.success(
           complete
             ? `Complete form saved! Current Labour Data me add ho gaya.`
@@ -666,6 +679,8 @@ function LabourWorkContent() {
         );
       }
       setJoiningForm(buildEmptyJoiningForm(nextSerialNumber + 1));
+      setAadharFile(null);
+      setBankFile(null);
       setJoiningModalOpen(false);
     } catch (err) {
       toast.error(err?.message || "Failed to save labour joining form.");
@@ -677,22 +692,33 @@ function LabourWorkContent() {
   const openAddLabourModal = () => {
     setEditingRecord(null);
     setJoiningForm(buildEmptyJoiningForm(nextSerialNumber));
+    setAadharFile(null);
+    setBankFile(null);
     setJoiningModalOpen(true);
   };
 
   const handleEditWorker = (worker) => {
     setEditingRecord(worker);
+    setAadharFile(null);
+    setBankFile(null);
     setJoiningForm({
       serialNumber: String(worker.serialNumber || ""),
       photoUrl: worker.photoUrl || "",
+      pfApplicable: worker.pfApplicable === "NO" ? "NO" : "YES",
       uanNumber: worker.uanNumber || "",
       pfNumber: worker.pfNumber || "",
       esicNumber: worker.esicNumber || "",
       aadharNumber: worker.aadharNumber || "",
+      aadharDocUrl: worker.aadharDocUrl || "",
+      aadharDocPath: worker.aadharDocPath || "",
+      aadharDocName: worker.aadharDocName || "",
       dob: worker.dob || "",
       mobile: worker.mobile || "",
       ifscCode: worker.ifscCode || "",
       bankAccountNo: worker.bankAccountNo || "",
+      bankDocUrl: worker.bankDocUrl || "",
+      bankDocPath: worker.bankDocPath || "",
+      bankDocName: worker.bankDocName || "",
       labourName: worker.labourName || "",
       fatherName: worker.fatherName || "",
       designation: worker.designation || "",
@@ -913,6 +939,8 @@ function LabourWorkContent() {
         "17. PAID SALARY": lg.totalPaid,
         "18. DUE": lg.closingDue,
         "19. ADV": lg.closingAdv,
+        "AADHAR DOC": r.aadharDocUrl || "-",
+        "BANK DETAIL DOC": r.bankDocUrl || "-",
         "SALARY TYPE": r.salaryType === "PER_DAY" ? "Per Day" : "Monthly",
         ...(activeTab === "left"
           ? {
@@ -962,27 +990,36 @@ function LabourWorkContent() {
                 Loading tender details...
               </span>
             ) : tender ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                <span className="font-mono font-bold text-sm text-[#0b6e4f]">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#063b2b] text-white border border-[#063b2b] font-mono font-extrabold tracking-wide shadow-2xs">
                   {tender.uniqueId}
                 </span>
-                <span className="font-semibold text-slate-900">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-950 border border-indigo-200 font-bold shadow-2xs">
                   {tender.firmName}
                 </span>
-                <span className="text-slate-600">
-                  Partner: <strong>{tender.partnerName || "Direct"}</strong>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-950 border border-amber-200 shadow-2xs">
+                  <span className="text-amber-700 font-semibold">Partner:</span>
+                  <strong className="font-bold">
+                    {tender.partnerName || "Direct"}
+                  </strong>
                 </span>
-                <span className="text-slate-600">
-                  Dept: <strong>{tender.departmentName || "-"}</strong>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-950 border border-sky-200 shadow-2xs">
+                  <span className="text-sky-700 font-semibold">Dept:</span>
+                  <strong className="font-bold">
+                    {tender.departmentName || "-"}
+                  </strong>
                 </span>
-                <span className="text-[#0b6e4f] font-semibold">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-teal-50 text-teal-900 border border-teal-300 font-bold shadow-2xs">
                   {tender.workTypeName || "-"}
                 </span>
-                <span className="text-slate-600">
-                  Loc: <strong>{tender.location || "-"}</strong>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 text-purple-950 border border-purple-200 shadow-2xs">
+                  <span className="text-purple-700 font-semibold">Loc:</span>
+                  <strong className="font-bold">
+                    {tender.location || "-"}
+                  </strong>
                 </span>
                 {monthParam && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-[#063b2b] border border-emerald-300 font-bold">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-[#063b2b] border border-emerald-400 font-extrabold shadow-2xs">
                     Month: {formatMonthLabel(monthParam)}
                   </span>
                 )}
@@ -992,36 +1029,6 @@ function LabourWorkContent() {
                 Tender not found.
               </span>
             )}
-
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
-                Select Menu:
-              </label>
-              <select
-                value={activeTab}
-                onChange={(e) => switchTab(e.target.value)}
-                className="px-3 py-1.5 text-xs font-bold text-slate-900 bg-white border-2 border-[#0b6e4f] rounded-lg focus:outline-none cursor-pointer"
-                aria-label="Labour Work Menu Dropdown"
-              >
-                {menus.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label} ({m.count})
-                  </option>
-                ))}
-              </select>
-
-              <Link
-                href={
-                  monthParam
-                    ? `/labour-records?month=${monthParam}`
-                    : "/labour-records"
-                }
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>All Tenders</span>
-              </Link>
-            </div>
           </div>
 
           {/* 5 Quick Menu Pills */}
@@ -1314,16 +1321,46 @@ function LabourWorkContent() {
                               )}
                             </td>
                             <td className="whitespace-nowrap">
-                              {renderVal(r.uanNumber, true)}
+                              {r.pfApplicable === "NO" ? (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                  No PF
+                                </span>
+                              ) : (
+                                renderVal(r.uanNumber, true)
+                              )}
                             </td>
                             <td className="whitespace-nowrap">
-                              {renderVal(r.pfNumber, true)}
+                              {r.pfApplicable === "NO" ? (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                  No PF
+                                </span>
+                              ) : (
+                                renderVal(r.pfNumber, true)
+                              )}
                             </td>
                             <td className="whitespace-nowrap">
-                              {renderVal(r.esicNumber, true)}
+                              {r.pfApplicable === "NO" ? (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                  No PF
+                                </span>
+                              ) : (
+                                renderVal(r.esicNumber, true)
+                              )}
                             </td>
                             <td className="whitespace-nowrap">
                               {renderVal(r.aadharNumber, true)}
+                              {r.aadharDocUrl && (
+                                <div className="mt-0.5">
+                                  <a
+                                    href={r.aadharDocUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] font-bold text-[#0b6e4f] hover:underline"
+                                  >
+                                    View Aadhar
+                                  </a>
+                                </div>
+                              )}
                             </td>
                             <td className="whitespace-nowrap">
                               {r.dob ? (
@@ -1342,6 +1379,18 @@ function LabourWorkContent() {
                             </td>
                             <td className="whitespace-nowrap">
                               {renderVal(r.bankAccountNo, true)}
+                              {r.bankDocUrl && (
+                                <div className="mt-0.5">
+                                  <a
+                                    href={r.bankDocUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] font-bold text-[#0b6e4f] hover:underline"
+                                  >
+                                    View Bank Doc
+                                  </a>
+                                </div>
+                              )}
                             </td>
                             <td className="font-bold text-slate-900 whitespace-nowrap">
                               {String(r.labourName || "").trim() ? (
@@ -1712,8 +1761,8 @@ function LabourWorkContent() {
             <Link
               href={
                 monthParam
-                  ? `/labour-attendance?tab=salary&month=${monthParam}`
-                  : "/labour-attendance?tab=salary"
+                  ? `/labour-attendance/work?tenderId=${tenderId}&month=${monthParam}&tab=salary`
+                  : `/labour-attendance/work?tenderId=${tenderId}&tab=salary`
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg"
             >
@@ -2042,7 +2091,8 @@ function LabourWorkContent() {
                 <>
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                   <span className="font-bold">
-                    All 13 Points Filled — Auto Route: Only Current Labour Data
+                    All Required Points Filled — Auto Route: Only Current Labour
+                    Data
                   </span>
                 </>
               ) : (
@@ -2050,7 +2100,10 @@ function LabourWorkContent() {
                   <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
                   <div>
                     <span className="font-bold">
-                      Partial Form ({12 - missingInForm.length}/12 filled) — Auto
+                      Partial Form (
+                      {(joiningForm.pfApplicable === "NO" ? 9 : 12) -
+                        missingInForm.length}
+                      /{joiningForm.pfApplicable === "NO" ? 9 : 12} filled) — Auto
                       Route: Due Labour Data + Current Labour Data dono me
                       jayega.
                     </span>{" "}
@@ -2118,48 +2171,95 @@ function LabourWorkContent() {
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                3. UAN
+                PF (YES / NO)
               </label>
-              <input
-                type="text"
-                value={joiningForm.uanNumber}
-                onChange={(e) =>
-                  setJoiningForm((p) => ({ ...p, uanNumber: e.target.value }))
-                }
-                placeholder="UAN No."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-              />
+              <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setJoiningForm((p) => ({
+                      ...p,
+                      pfApplicable: "NO",
+                      uanNumber: "",
+                      pfNumber: "",
+                      esicNumber: "",
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    joiningForm.pfApplicable === "NO"
+                      ? "bg-slate-700 text-white shadow-2xs"
+                      : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  NO
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setJoiningForm((p) => ({ ...p, pfApplicable: "YES" }))
+                  }
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    joiningForm.pfApplicable === "YES"
+                      ? "bg-[#063b2b] text-white shadow-2xs"
+                      : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  YES
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                4. PF NO.
-              </label>
-              <input
-                type="text"
-                value={joiningForm.pfNumber}
-                onChange={(e) =>
-                  setJoiningForm((p) => ({ ...p, pfNumber: e.target.value }))
-                }
-                placeholder="PF No."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-              />
-            </div>
+            {joiningForm.pfApplicable === "YES" && (
+              <>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    3. UAN
+                  </label>
+                  <input
+                    type="text"
+                    value={joiningForm.uanNumber}
+                    onChange={(e) =>
+                      setJoiningForm((p) => ({ ...p, uanNumber: e.target.value }))
+                    }
+                    placeholder="UAN No."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                  />
+                </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                5. ESIC
-              </label>
-              <input
-                type="text"
-                value={joiningForm.esicNumber}
-                onChange={(e) =>
-                  setJoiningForm((p) => ({ ...p, esicNumber: e.target.value }))
-                }
-                placeholder="ESIC No."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-              />
-            </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    4. PF NO.
+                  </label>
+                  <input
+                    type="text"
+                    value={joiningForm.pfNumber}
+                    onChange={(e) =>
+                      setJoiningForm((p) => ({ ...p, pfNumber: e.target.value }))
+                    }
+                    placeholder="PF No."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    5. ESIC
+                  </label>
+                  <input
+                    type="text"
+                    value={joiningForm.esicNumber}
+                    onChange={(e) =>
+                      setJoiningForm((p) => ({
+                        ...p,
+                        esicNumber: e.target.value,
+                      }))
+                    }
+                    placeholder="ESIC No."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                  />
+                </div>
+              </>
+            )}
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
@@ -2414,6 +2514,118 @@ function LabourWorkContent() {
                   }
                   className="flex-1 px-3 py-2 border border-slate-300 rounded-lg font-semibold focus:outline-none focus:border-[#0b6e4f]"
                 />
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">
+                16. AADHAR UPLOAD
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg bg-slate-50 hover:bg-slate-100 cursor-pointer font-semibold text-slate-700">
+                  <Upload className="h-3.5 w-3.5 text-[#0b6e4f]" />
+                  <span>
+                    {aadharFile
+                      ? aadharFile.name
+                      : joiningForm.aadharDocUrl
+                      ? joiningForm.aadharDocName || "Change Aadhar"
+                      : "Upload Aadhar"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) setAadharFile(f);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {joiningForm.aadharDocUrl && !aadharFile && (
+                  <a
+                    href={joiningForm.aadharDocUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-[#0b6e4f] border border-emerald-200 font-bold hover:underline"
+                  >
+                    View
+                  </a>
+                )}
+                {(aadharFile || joiningForm.aadharDocUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAadharFile(null);
+                      setJoiningForm((p) => ({
+                        ...p,
+                        aadharDocUrl: "",
+                        aadharDocPath: "",
+                        aadharDocName: "",
+                      }));
+                    }}
+                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
+                    title="Remove Aadhar Document"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">
+                17. BANK DETAIL UPLOAD
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg bg-slate-50 hover:bg-slate-100 cursor-pointer font-semibold text-slate-700">
+                  <Upload className="h-3.5 w-3.5 text-[#0b6e4f]" />
+                  <span>
+                    {bankFile
+                      ? bankFile.name
+                      : joiningForm.bankDocUrl
+                      ? joiningForm.bankDocName || "Change Bank Detail"
+                      : "Upload Bank Detail"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) setBankFile(f);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                {joiningForm.bankDocUrl && !bankFile && (
+                  <a
+                    href={joiningForm.bankDocUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-[#0b6e4f] border border-emerald-200 font-bold hover:underline"
+                  >
+                    View
+                  </a>
+                )}
+                {(bankFile || joiningForm.bankDocUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBankFile(null);
+                      setJoiningForm((p) => ({
+                        ...p,
+                        bankDocUrl: "",
+                        bankDocPath: "",
+                        bankDocName: "",
+                      }));
+                    }}
+                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
+                    title="Remove Bank Detail Document"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
