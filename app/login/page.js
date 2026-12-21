@@ -95,7 +95,7 @@ export default function LoginPage() {
       </div>
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md space-y-4">
-        {isLocalMode ? (
+        {isLocalMode && (
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-950 space-y-2.5">
             <div className="flex items-start gap-2.5">
               <Database className="h-4 w-4 text-[#0b6e4f] shrink-0 mt-0.5" />
@@ -136,28 +136,6 @@ export default function LoginPage() {
                 Login Employee
               </button>
             </div>
-          </div>
-        ) : (
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-950 flex items-center justify-between gap-3">
-            <div className="flex items-start gap-2 min-w-0">
-              <Database className="h-4 w-4 text-[#0b6e4f] shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-[#063b2b]">
-                  Firebase Firestore Connected (yes-security-tenders)
-                </p>
-                <p className="text-emerald-800 mt-0.5">
-                  Admin auto-setup ready: <span className="font-mono font-semibold">kumarikhushbu35145@gmail.com</span>
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => performLogin("kumarikhushbu35145@gmail.com", "khushbu35145")}
-              className="px-3 py-1.5 bg-[#063b2b] hover:bg-[#0b5a41] text-white font-semibold rounded-lg text-[11px] shrink-0 transition-colors"
-            >
-              Quick Admin Login
-            </button>
           </div>
         )}
 
