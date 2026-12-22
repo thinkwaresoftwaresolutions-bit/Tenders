@@ -56,6 +56,7 @@ import {
   formatMonthLabel,
   getCurrentMonthKey,
   getDaysRemaining,
+  getMonthlyTenderValue,
   getTodayISO,
 } from "@/utils/formatters";
 import {
@@ -205,7 +206,7 @@ function BillsContent() {
     return { total, pending, sentToCurrent };
   }, [scopedRecords, effectiveReport26Month]);
 
-  const activePipelineBillCount = useMemo(
+  const activePipelineList = useMemo(
     () =>
       scopedRecords.filter((r) =>
         [
@@ -216,20 +217,60 @@ function BillsContent() {
           BILL_STATUS.BILL_SUPERVISOR,
           BILL_STATUS.BILL_SENT,
         ].includes(r.status)
-      ).length,
+      ),
     [scopedRecords]
   );
 
-  const receivedPipelineBillCount = useMemo(
+  const activePipelineBillCount = activePipelineList.length;
+
+  const receivedPipelineList = useMemo(
     () =>
-      scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED).length,
+      scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED),
     [scopedRecords]
+  );
+
+  const receivedPipelineBillCount = receivedPipelineList.length;
+
+  const sumBillMonthlyValue = useMemo(
+    () => (list) =>
+      Number(
+        list
+          .reduce((sum, bill) => {
+            const linked = tenderMap[bill.tenderId];
+            const tenderVal = linked?.tenderValue ?? bill.tenderValue;
+            const startDate =
+              linked?.tenderStartDate || bill.tenderStartDate || "";
+            const endDate = linked?.tenderEndDate || bill.tenderEndDate || "";
+            const { amount } = getMonthlyTenderValue(
+              tenderVal,
+              startDate,
+              endDate
+            );
+            return sum + Number(amount || 0);
+          }, 0)
+          .toFixed(2)
+      ),
+    [tenderMap]
   );
 
   const totalWorkflowBillCount =
     activePipelineBillCount + receivedPipelineBillCount;
   const remainingAfterReceiveCount =
     totalWorkflowBillCount - receivedPipelineBillCount;
+  const activePipelineOneMonthTotal = useMemo(
+    () => sumBillMonthlyValue(activePipelineList),
+    [activePipelineList, sumBillMonthlyValue]
+  );
+  const totalWorkflowOneMonthTotal = useMemo(
+    () =>
+      Number(
+        (
+          activePipelineOneMonthTotal +
+          sumBillMonthlyValue(receivedPipelineList)
+        ).toFixed(2)
+      ),
+    [activePipelineOneMonthTotal, receivedPipelineList, sumBillMonthlyValue]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -732,11 +773,39 @@ function BillsContent() {
     );
   };
 
+  const notReadyList = useMemo(
+    () =>
+      scopedRecords.filter(
+        (r) =>
+          r.status === BILL_STATUS.BILL_NOT_READY ||
+          r.status === BILL_STATUS.BILL_CURRENT
+      ),
+    [scopedRecords]
+  );
+  const processList = useMemo(
+    () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_PROCESS),
+    [scopedRecords]
+  );
+  const holdList = useMemo(
+    () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_HOLD),
+    [scopedRecords]
+  );
+  const supervisorList = useMemo(
+    () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SUPERVISOR),
+    [scopedRecords]
+  );
+  const sentList = useMemo(
+    () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT),
+    [scopedRecords]
+  );
+
   const tabs = [
     {
       key: "all",
       label: "26 Report All Month",
       count: scopedRecords.length,
+      showMonthlyValue: false,
+      oneMonthTotal: 0,
       activeClass: "bg-[#063b2b] text-white border-[#063b2b] ring-2 ring-emerald-300 shadow-sm",
       inactiveClass: "bg-slate-100 text-slate-900 border-slate-300 hover:bg-slate-200",
       activeBadgeClass: "bg-white text-[#063b2b]",
@@ -745,56 +814,74 @@ function BillsContent() {
     {
       key: "not-ready",
       label: "Bill Not Ready",
-      count: scopedRecords.filter(
-        (r) =>
-          r.status === BILL_STATUS.BILL_NOT_READY ||
-          r.status === BILL_STATUS.BILL_CURRENT
-      ).length,
+      count: notReadyList.length,
+      showMonthlyValue: true,
+      oneMonthTotal: sumBillMonthlyValue(notReadyList),
       activeClass: "bg-orange-600 text-white border-orange-700 ring-2 ring-orange-300 shadow-sm",
       inactiveClass: "bg-orange-100 text-orange-950 border-orange-300 hover:bg-orange-200",
       activeBadgeClass: "bg-white text-orange-800",
       inactiveBadgeClass: "bg-orange-600 text-white",
+      amountActiveClass: "text-orange-50",
+      amountInactiveClass: "text-orange-950",
     },
     {
       key: "process",
       label: "Bill Process",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_PROCESS).length,
+      count: processList.length,
+      showMonthlyValue: true,
+      oneMonthTotal: sumBillMonthlyValue(processList),
       activeClass: "bg-teal-700 text-white border-teal-800 ring-2 ring-teal-300 shadow-sm",
       inactiveClass: "bg-teal-100 text-teal-950 border-teal-300 hover:bg-teal-200",
       activeBadgeClass: "bg-white text-teal-800",
       inactiveBadgeClass: "bg-teal-700 text-white",
+      amountActiveClass: "text-teal-50",
+      amountInactiveClass: "text-teal-950",
     },
     {
       key: "hold",
       label: "Bill Office Hold",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_HOLD).length,
+      count: holdList.length,
+      showMonthlyValue: true,
+      oneMonthTotal: sumBillMonthlyValue(holdList),
       activeClass: "bg-amber-600 text-white border-amber-700 ring-2 ring-amber-300 shadow-sm",
       inactiveClass: "bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200",
       activeBadgeClass: "bg-white text-amber-800",
       inactiveBadgeClass: "bg-amber-600 text-white",
+      amountActiveClass: "text-amber-50",
+      amountInactiveClass: "text-amber-950",
     },
     {
       key: "supervisor",
       label: "Send to Supervisor",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SUPERVISOR).length,
+      count: supervisorList.length,
+      showMonthlyValue: true,
+      oneMonthTotal: sumBillMonthlyValue(supervisorList),
       activeClass: "bg-indigo-700 text-white border-indigo-800 ring-2 ring-indigo-300 shadow-sm",
       inactiveClass: "bg-indigo-100 text-indigo-950 border-indigo-300 hover:bg-indigo-200",
       activeBadgeClass: "bg-white text-indigo-800",
       inactiveBadgeClass: "bg-indigo-700 text-white",
+      amountActiveClass: "text-indigo-50",
+      amountInactiveClass: "text-indigo-950",
     },
     {
       key: "sent",
       label: "Bill Department Send",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT).length,
+      count: sentList.length,
+      showMonthlyValue: true,
+      oneMonthTotal: sumBillMonthlyValue(sentList),
       activeClass: "bg-[#0b6e4f] text-white border-[#063b2b] ring-2 ring-emerald-300 shadow-sm",
       inactiveClass: "bg-emerald-100 text-emerald-950 border-emerald-300 hover:bg-emerald-200",
       activeBadgeClass: "bg-white text-[#065f46]",
       inactiveBadgeClass: "bg-[#0b6e4f] text-white",
+      amountActiveClass: "text-emerald-50",
+      amountInactiveClass: "text-[#063b2b]",
     },
     {
       key: "received",
       label: "Bill Receive",
-      count: scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_RECEIVED).length,
+      count: receivedPipelineBillCount,
+      showMonthlyValue: false,
+      oneMonthTotal: 0,
       activeClass: "bg-sky-700 text-white border-sky-800 ring-2 ring-sky-300 shadow-sm",
       inactiveClass: "bg-sky-100 text-sky-950 border-sky-300 hover:bg-sky-200",
       activeBadgeClass: "bg-white text-sky-800",
@@ -808,7 +895,7 @@ function BillsContent() {
         {/* Submodule Tabs + Search */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-stretch gap-1">
               {(activeTab === "all"
                 ? tabs.filter((t) => t.key === "all")
                 : tabs.filter((t) => t.key !== "all")
@@ -819,33 +906,56 @@ function BillsContent() {
                     <button
                       type="button"
                       onClick={() => setTab(t.key)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer ${
-                        isActive ? t.activeClass : t.inactiveClass
-                      }`}
+                      className={`px-2 py-1 rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
+                        t.showMonthlyValue
+                          ? "flex flex-col items-start justify-center text-left"
+                          : "inline-flex items-center gap-1 text-[10.5px] font-bold"
+                      } ${isActive ? t.activeClass : t.inactiveClass}`}
                     >
-                      <span>{t.label}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
-                          isActive ? t.activeBadgeClass : t.inactiveBadgeClass
-                        }`}
-                      >
-                        {t.count}
-                      </span>
+                      {t.showMonthlyValue ? (
+                        <>
+                          <span className="text-[9.5px] font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
+                            {t.label} ({t.count})
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold tabular-nums leading-tight whitespace-nowrap ${
+                              isActive
+                                ? t.amountActiveClass
+                                : t.amountInactiveClass
+                            }`}
+                          >
+                            {formatCurrency(t.oneMonthTotal)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{t.label}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
+                              isActive ? t.activeBadgeClass : t.inactiveBadgeClass
+                            }`}
+                          >
+                            {t.count}
+                          </span>
+                        </>
+                      )}
                     </button>
                     {activeTab !== "all" && t.key === "sent" && (
                       <div
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border border-slate-800 bg-slate-800 text-white whitespace-nowrap shadow-xs"
-                        title="Total Bills (Bill Not Ready se Bill Receive tak total)"
+                        className="flex flex-col items-start justify-center px-2 py-1 rounded-lg border border-slate-800 bg-[#043929] text-white whitespace-nowrap shadow-xs"
+                        title="Total Bills & 1 Month Tender Value (Bill Not Ready se Bill Department Send tak)"
                       >
-                        <span>Total</span>
-                        <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold leading-none tabular-nums">
-                          {totalWorkflowBillCount}
+                        <span className="text-[9.5px] font-bold uppercase tracking-tight text-emerald-200 leading-tight whitespace-nowrap">
+                          Total ({totalWorkflowBillCount})
+                        </span>
+                        <span className="text-[10px] font-extrabold text-amber-200 tabular-nums leading-tight whitespace-nowrap">
+                          {formatCurrency(totalWorkflowOneMonthTotal)}
                         </span>
                       </div>
                     )}
                     {activeTab !== "all" && t.key === "received" && (
                       <div
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border border-[#063b2b] bg-[#063b2b] text-white whitespace-nowrap shadow-xs"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border border-[#063b2b] bg-[#063b2b] text-white whitespace-nowrap shadow-xs"
                         title={`Total (${totalWorkflowBillCount}) - Bill Receive (${receivedPipelineBillCount}) = ${remainingAfterReceiveCount}`}
                       >
                         <span>Total</span>
