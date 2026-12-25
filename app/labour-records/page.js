@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { HardHat, Search, Play, Eye, Calendar } from "lucide-react";
+import { HardHat, Search, Play, Eye, Calendar, Users } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   useHubContext,
@@ -20,6 +20,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
+import { subscribeToLabourRecords } from "@/services/labourService";
 import { formatMonthLabel, getCurrentMonthKey } from "@/utils/formatters";
 
 function LabourRecordsContent() {
@@ -32,8 +33,10 @@ function LabourRecordsContent() {
 
   const [bills, setBills] = useState([]);
   const [tenderMap, setTenderMap] = useState({});
+  const [labourRecords, setLabourRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [selectedLabourFilter, setSelectedLabourFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -72,9 +75,13 @@ function LabourRecordsContent() {
       });
       setTenderMap(map);
     });
+    const unsubL = subscribeToLabourRecords((list) => {
+      setLabourRecords(list);
+    });
     return () => {
       unsubB();
       unsubT();
+      unsubL();
     };
   }, [userProfile]);
 
@@ -104,12 +111,62 @@ function LabourRecordsContent() {
     return months[0] || "";
   }, [monthParam, scopedSentBills]);
 
+  const labourCountByTender = useMemo(() => {
+    const counts = {};
+    labourRecords.forEach((r) => {
+      if (!r.tenderId) return;
+      counts[r.tenderId] = (counts[r.tenderId] || 0) + 1;
+    });
+    return counts;
+  }, [labourRecords]);
+
+  const monthScopedBills = useMemo(() => {
+    if (!effectiveLabourMonth) return scopedSentBills;
+    return scopedSentBills.filter((b) => b.billingMonth === effectiveLabourMonth);
+  }, [scopedSentBills, effectiveLabourMonth]);
+
+  const labourAddedOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    monthScopedBills.forEach((b) => {
+      const count = labourCountByTender[b.tenderId] || 0;
+      if (count <= 0 || seen.has(b.tenderId)) return;
+      seen.add(b.tenderId);
+      const linked = tenderMap[b.tenderId];
+      const dept = b.departmentName || linked?.departmentName || "-";
+      const loc = b.location || linked?.location || "";
+      list.push({
+        tenderId: b.tenderId,
+        tenderUniqueId: b.tenderUniqueId || "-",
+        dept,
+        loc,
+        count,
+      });
+    });
+    return list.sort((a, b) =>
+      String(a.tenderUniqueId || "").localeCompare(
+        String(b.tenderUniqueId || ""),
+        undefined,
+        { numeric: true, sensitivity: "base" }
+      )
+    );
+  }, [monthScopedBills, labourCountByTender, tenderMap]);
+
+  const effectiveLabourFilter =
+    selectedLabourFilter === "ALL" ||
+    selectedLabourFilter === "ADDED" ||
+    labourAddedOptions.some((o) => o.tenderId === selectedLabourFilter)
+      ? selectedLabourFilter
+      : "ALL";
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return scopedSentBills
+    return monthScopedBills
       .filter((b) => {
-        if (effectiveLabourMonth && b.billingMonth !== effectiveLabourMonth) {
-          return false;
+        if (effectiveLabourFilter === "ADDED") {
+          if ((labourCountByTender[b.tenderId] || 0) <= 0) return false;
+        } else if (effectiveLabourFilter !== "ALL") {
+          if (b.tenderId !== effectiveLabourFilter) return false;
         }
         if (!q) return true;
         const linked = tenderMap[b.tenderId];
@@ -138,7 +195,7 @@ function LabourRecordsContent() {
           { numeric: true, sensitivity: "base" }
         );
       });
-  }, [scopedSentBills, effectiveLabourMonth, search, tenderMap]);
+  }, [monthScopedBills, effectiveLabourFilter, labourCountByTender, search, tenderMap]);
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
@@ -156,20 +213,56 @@ function LabourRecordsContent() {
   return (
     <DashboardShell>
       <div className="space-y-4">
-        {/* Search & Pagination Bar */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search Unique ID, Month, Firm, Partner, Location, Work Type, Dept..."
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-            />
+        {/* Search, Labour Added Dropdown & Pagination Bar */}
+        <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search Unique ID, Month, Firm, Partner, Location, Work Type, Dept..."
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#063b2b] whitespace-nowrap">
+                <Users className="h-3.5 w-3.5 text-[#0b6e4f]" />
+                Labour Added:
+              </span>
+              <select
+                value={effectiveLabourFilter}
+                onChange={(e) => {
+                  setSelectedLabourFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="px-3 py-2 text-xs font-semibold text-slate-800 bg-emerald-50/70 border border-emerald-300 rounded-lg focus:outline-none focus:border-[#0b6e4f] max-w-xs sm:max-w-sm cursor-pointer"
+              >
+                <option value="ALL">
+                  All Tenders ({monthScopedBills.length})
+                </option>
+                <option value="ADDED">
+                  Only Labour Added ({labourAddedOptions.length})
+                </option>
+                {labourAddedOptions.map((opt, idx) => {
+                  const deptLabel =
+                    opt.dept.length > 32
+                      ? `${opt.dept.slice(0, 32)}...`
+                      : opt.dept;
+                  return (
+                    <option key={opt.tenderId} value={opt.tenderId}>
+                      {idx + 1}. {opt.tenderUniqueId} - {deptLabel}
+                      {opt.loc ? ` (${opt.loc})` : ""} [{opt.count} Labour]
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
           </div>
 
           <PageSizeSelect
@@ -262,6 +355,15 @@ function LabourRecordsContent() {
                         </td>
                         <td className="text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {(labourCountByTender[b.tenderId] || 0) > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-[#063b2b] border border-emerald-300 text-[11px] font-bold"
+                                title="Total Added Labour"
+                              >
+                                <Users className="h-3 w-3 text-[#0b6e4f]" />
+                                {labourCountByTender[b.tenderId]} Labour
+                              </span>
+                            )}
                             <Link
                               href={`/tenders?id=${b.tenderId}`}
                               className="p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"
