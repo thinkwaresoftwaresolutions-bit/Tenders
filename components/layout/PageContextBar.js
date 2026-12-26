@@ -19,7 +19,7 @@ import {
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { recordMatchesPartner } from "@/services/partnerService";
-import { formatMonthLabel, getCurrentMonthKey, getTodayISO } from "@/utils/formatters";
+import { formatMonthLabel, getCurrentMonthKey, getDaysRemaining, getTodayISO } from "@/utils/formatters";
 import { getOverBillDateEntries } from "@/utils/billDateUtils";
 
 const CONTEXT_STORAGE_KEY = "tf_selected_hub_context";
@@ -111,7 +111,8 @@ function getActiveSection(pathname, tab = "") {
       tab === "hold" ||
       tab === "supervisor" ||
       tab === "sent" ||
-      tab === "received"
+      tab === "received" ||
+      tab === "overdue-time"
     ) {
       return "bill-not-ready";
     }
@@ -127,6 +128,7 @@ function getActiveSection(pathname, tab = "") {
     return "labour-attendance-work";
   }
   if (pathname.startsWith("/labour-attendance")) return "labour-attendance";
+  if (pathname.startsWith("/bank")) return "bank";
   if (pathname.startsWith("/labour-records/work")) return "labour-work";
   if (pathname.startsWith("/labour-records")) return "labour-records";
   if (pathname.startsWith("/reports")) return "reports";
@@ -167,7 +169,8 @@ function getPageTitle(pathname, tab) {
       tab === "hold" ||
       tab === "supervisor" ||
       tab === "sent" ||
-      tab === "received"
+      tab === "received" ||
+      tab === "overdue-time"
     ) {
       return "MAKE CURRENT BILL";
     }
@@ -189,6 +192,7 @@ function getPageTitle(pathname, tab) {
   if (pathname.startsWith("/labour-attendance")) {
     return "1. LABOUR ATTENDENCE";
   }
+  if (pathname.startsWith("/bank")) return "1. BANK";
   if (pathname.startsWith("/labour-records/work")) {
     if (tab === "due") return "2. DUE LABOUR DATA";
     if (tab === "current") return "3. CURRENT LABOUR DATA";
@@ -267,9 +271,29 @@ export function PageContextBar() {
   }, [userProfile]);
 
   const tab = searchParams?.get("tab") || "";
+  const subParam = searchParams?.get("sub") || "";
   const monthParam = searchParams?.get("month") || "";
   const tenderIdParam = searchParams?.get("tenderId") || "";
   const title = getPageTitle(pathname, tab);
+
+  const tenderById = useMemo(() => {
+    const map = {};
+    tenders.forEach((t) => {
+      map[t.id] = t;
+    });
+    return map;
+  }, [tenders]);
+
+  const isOverdueTimeBill = useMemo(
+    () => (bill) => {
+      if (bill.status === BILL_STATUS.BILL_PENDING) return false;
+      const endDate =
+        tenderById[bill.tenderId]?.tenderEndDate || bill.tenderEndDate || "";
+      const daysLeft = getDaysRemaining(endDate);
+      return daysLeft !== null && daysLeft < 0;
+    },
+    [tenderById]
+  );
 
   const particulars = useMemo(() => {
     const today = getTodayISO();
@@ -404,8 +428,13 @@ export function PageContextBar() {
       },
       {
         section: "bill-not-ready",
-        label: `BILL RECEIVE (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_RECEIVED).length})`,
+        label: `PAYMENT RECEIVE (${scopedBills.filter((b) => b.status === BILL_STATUS.BILL_RECEIVED).length})`,
         href: "/bills?tab=received",
+      },
+      {
+        section: "bill-not-ready",
+        label: `OVER DUE TIME (${scopedBills.filter(isOverdueTimeBill).length})`,
+        href: "/bills?tab=overdue-time",
       },
       {
         section: "over-bill-date",
@@ -451,6 +480,11 @@ export function PageContextBar() {
         href: "/labour-records",
       },
       {
+        section: "bank",
+        label: "BANK",
+        href: "/bank",
+      },
+      {
         section: "tender-not-award",
         label: `EMD APPLICATION SEND DEPT (${scopedEmds.filter((e) => e.status === EMD_STATUS.EMD_SENT).length})`,
         href: "/emd?tab=send",
@@ -480,7 +514,7 @@ export function PageContextBar() {
       items.push({ section: "admin", label: "SETTINGS", href: "/settings" });
     }
     return items;
-  }, [tenders, bills, emds, hubContext, canViewReports, isAdmin]);
+  }, [tenders, bills, emds, hubContext, canViewReports, isAdmin, isOverdueTimeBill]);
 
   const activeSection = getActiveSection(pathname, tab);
 
@@ -502,6 +536,15 @@ export function PageContextBar() {
       if (effectiveTab === "supervisor") return b.status === BILL_STATUS.BILL_SUPERVISOR;
       if (effectiveTab === "sent") return b.status === BILL_STATUS.BILL_SENT;
       if (effectiveTab === "received") return b.status === BILL_STATUS.BILL_RECEIVED;
+      if (effectiveTab === "overdue-time") {
+        if (!isOverdueTimeBill(b)) return false;
+        const stage = b.overdueTimeStage || "PENDING";
+        if (subParam === "pf-esic") return stage === "PF_ESIC";
+        if (subParam === "gst") return stage === "GST";
+        if (subParam === "editing") return stage === "EDITING";
+        if (subParam === "calling") return stage === "CALLING";
+        return !b.overdueTimeStage || stage === "PENDING";
+      }
       return false;
     });
     const counts = new Map();
@@ -516,7 +559,7 @@ export function PageContextBar() {
         label: `${formatMonthLabel(key)} (${count})`,
       }));
     return { total: stageBills.length, options };
-  }, [activeSection, tab, bills, hubContext]);
+  }, [activeSection, tab, subParam, bills, hubContext, isOverdueTimeBill]);
 
   const labourRecordMonthParticulars = useMemo(() => {
     const sentBills = bills.filter(
@@ -789,11 +832,13 @@ export function PageContextBar() {
                 onChange={(e) => {
                   const nextMonth = e.target.value;
                   const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
-                  router.push(
-                    nextMonth
-                      ? `/bills?tab=${effectiveTab}&month=${nextMonth}`
-                      : `/bills?tab=${effectiveTab}`
-                  );
+                  const params = new URLSearchParams();
+                  if (effectiveTab) params.set("tab", effectiveTab);
+                  if (effectiveTab === "overdue-time" && subParam && subParam !== "pending") {
+                    params.set("sub", subParam);
+                  }
+                  if (nextMonth) params.set("month", nextMonth);
+                  router.push(`/bills?${params.toString()}`);
                 }}
                 className="py-0.5 pr-1 text-xs font-semibold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
                 aria-label="Filter by Billing Month"

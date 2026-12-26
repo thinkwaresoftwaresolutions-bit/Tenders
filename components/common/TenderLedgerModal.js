@@ -537,8 +537,8 @@ function TenderLedgerInner({ onClose, tenderId, tenderInfo = null, bills = null 
           Type: tx.category,
           "Bill Amount (₹)": tx.billed,
           "Deductions (₹)": tx.deduction,
-          "Money In / Received (+₹)": tx.inflow,
-          "Money Out / Paid (-₹)": tx.outflow,
+          "Payment Received (+₹)": tx.inflow,
+          "Adv Amount (-₹)": tx.outflow,
           "Net Cash Balance (₹)": tx.runningCash,
         })),
         `ledger-transactions-${tender?.uniqueId || "tender"}.xlsx`,
@@ -627,7 +627,7 @@ function TenderLedgerInner({ onClose, tenderId, tenderInfo = null, bills = null 
             <thead>
               <tr>
                 <th>SN</th><th>Date</th><th>Month / Stage</th><th>What Happened</th><th>Type</th>
-                <th>Bill Amount</th><th>Deduction</th><th>Money In (+)</th><th>Money Out (-)</th><th>Net Balance</th>
+                <th>Bill Amount</th><th>Deduction</th><th>Payment Received</th><th>Adv Amount</th><th>Net Balance</th>
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
@@ -877,8 +877,8 @@ function TenderLedgerInner({ onClose, tenderId, tenderInfo = null, bills = null 
                         <th>Type</th>
                         <th className="text-right">Bill Amount</th>
                         <th className="text-right">Deductions</th>
-                        <th className="text-right">Money In (+)</th>
-                        <th className="text-right">Money Out (-)</th>
+                        <th className="text-right">Payment Received</th>
+                        <th className="text-right">Adv Amount</th>
                         <th className="text-right">Net Balance</th>
                       </tr>
                     </thead>

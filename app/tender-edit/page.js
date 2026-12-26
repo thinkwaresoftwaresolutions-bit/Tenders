@@ -292,7 +292,7 @@ export default function AdminTenderEditPage() {
                       </td>
                       <td className="whitespace-nowrap text-[11px]">
                         <div>START: {formatDate(t.tenderStartDate)}</div>
-                        <div>END: {formatDate(t.tenderEndDate)}</div>
+                        <div>Tender End Date: {formatDate(t.tenderEndDate)}</div>
                         {t.holdEndDate && (
                           <div className="text-amber-700 font-semibold">
                             HOLD: {formatDate(t.holdEndDate)} ({t.holdDays}d)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, Suspense } from "react";
+import { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  ChevronDown,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -30,10 +31,18 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Pagination, resolvePageSize } from "@/components/common/Pagination";
-import { BillReceiveTable } from "@/components/bills/BillReceiveTable";
+import {
+  BillReceiveTable,
+  resolveBillReceiveAmounts,
+} from "@/components/bills/BillReceiveTable";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
-import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
+import {
+  BILL_STATUS,
+  OVERDUE_TIME_STAGE,
+  OVERDUE_TIME_STAGE_LABELS,
+  USER_ROLES,
+} from "@/constants/tenderConstants";
 import {
   subscribeToBillingRecords,
   moveBillToNotReady,
@@ -43,6 +52,7 @@ import {
   sendBillToDepartment,
   recordBillPayment,
   updateBillAmount,
+  moveBillOverdueTimeStage,
 } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
 import {
@@ -73,6 +83,10 @@ function BillsContent() {
 
   const rawTab = searchParams?.get("tab") || "all";
   const activeTab = rawTab === "current-bill" ? "not-ready" : rawTab;
+  const rawOverdueSub = searchParams?.get("sub") || "pending";
+  const overdueSubTab = ["pf-esic", "gst", "editing", "calling"].includes(rawOverdueSub)
+    ? rawOverdueSub
+    : "pending";
   const monthParam = searchParams?.get("month") || "";
 
   const [records, setRecords] = useState([]);
@@ -95,6 +109,19 @@ function BillsContent() {
   const [submitting, setSubmitting] = useState(false);
   const [inlineDrafts, setInlineDrafts] = useState({});
   const [savingInlineKey, setSavingInlineKey] = useState(null);
+  const [receiveMenuOpen, setReceiveMenuOpen] = useState(false);
+  const receiveMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!receiveMenuOpen) return;
+    const handleOutsideClick = (e) => {
+      if (receiveMenuRef.current && !receiveMenuRef.current.contains(e.target)) {
+        setReceiveMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [receiveMenuOpen]);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -175,9 +202,30 @@ function BillsContent() {
       if (activeTab === "supervisor") return r.status === BILL_STATUS.BILL_SUPERVISOR;
       if (activeTab === "sent") return r.status === BILL_STATUS.BILL_SENT;
       if (activeTab === "received") return r.status === BILL_STATUS.BILL_RECEIVED;
+      if (activeTab === "overdue-time") {
+        if (r.status === BILL_STATUS.BILL_PENDING) return false;
+        const linked = tenderMap[r.tenderId] || null;
+        const endDate = linked?.tenderEndDate || r.tenderEndDate || "";
+        const daysLeft = getDaysRemaining(endDate);
+        if (daysLeft === null || daysLeft >= 0) return false;
+        const stage = r.overdueTimeStage || OVERDUE_TIME_STAGE.PENDING;
+        if (overdueSubTab === "pf-esic") {
+          return stage === OVERDUE_TIME_STAGE.PF_ESIC;
+        }
+        if (overdueSubTab === "gst") {
+          return stage === OVERDUE_TIME_STAGE.GST;
+        }
+        if (overdueSubTab === "editing") {
+          return stage === OVERDUE_TIME_STAGE.EDITING;
+        }
+        if (overdueSubTab === "calling") {
+          return stage === OVERDUE_TIME_STAGE.CALLING;
+        }
+        return !r.overdueTimeStage || stage === OVERDUE_TIME_STAGE.PENDING;
+      }
       return false;
     });
-  }, [scopedRecords, activeTab]);
+  }, [scopedRecords, activeTab, overdueSubTab, tenderMap]);
 
   const effectiveReport26Month = useMemo(() => {
     if (monthParam === "ALL") return "";
@@ -255,26 +303,30 @@ function BillsContent() {
 
   const totalWorkflowBillCount =
     activePipelineBillCount + receivedPipelineBillCount;
-  const remainingAfterReceiveCount =
-    totalWorkflowBillCount - receivedPipelineBillCount;
   const activePipelineOneMonthTotal = useMemo(
     () => sumBillMonthlyValue(activePipelineList),
     [activePipelineList, sumBillMonthlyValue]
   );
+  const receivedPipelineOneMonthTotal = useMemo(
+    () => sumBillMonthlyValue(receivedPipelineList),
+    [receivedPipelineList, sumBillMonthlyValue]
+  );
   const totalWorkflowOneMonthTotal = useMemo(
     () =>
       Number(
-        (
-          activePipelineOneMonthTotal +
-          sumBillMonthlyValue(receivedPipelineList)
-        ).toFixed(2)
+        (activePipelineOneMonthTotal + receivedPipelineOneMonthTotal).toFixed(2)
       ),
-    [activePipelineOneMonthTotal, receivedPipelineList, sumBillMonthlyValue]
+    [activePipelineOneMonthTotal, receivedPipelineOneMonthTotal]
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const activeMonth = activeTab === "all" ? effectiveReport26Month : monthParam;
+    const activeMonth =
+      activeTab === "all"
+        ? effectiveReport26Month
+        : monthParam === "ALL"
+        ? ""
+        : monthParam;
     return tabRecords
       .filter((r) => {
         if (activeMonth && r.billingMonth !== activeMonth) return false;
@@ -324,6 +376,27 @@ function BillsContent() {
     } else {
       router.push(`/bills?tab=${tabKey}`);
     }
+  };
+
+  const setOverdueSubTab = (subKey) => {
+    setPage(1);
+    setSelectedIds([]);
+    const params = new URLSearchParams();
+    params.set("tab", "overdue-time");
+    if (subKey !== "pending") params.set("sub", subKey);
+    if (monthParam) params.set("month", monthParam);
+    router.push(`/bills?${params.toString()}`);
+  };
+
+  const handleMoveOverdueStage = (stageKey) => {
+    const label = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
+    return runBatchTransition(
+      (bill) => moveBillOverdueTimeStage(bill, stageKey, userProfile),
+      stageKey === OVERDUE_TIME_STAGE.PENDING
+        ? `${selectedBills.length} bill(s) moved back to Over Due Time.`
+        : `${selectedBills.length} bill(s) sent to ${label}.`,
+      `Failed to move bill(s) to ${label}.`
+    );
   };
 
   const runBatchTransition = async (fn, successMsg, failMsg) => {
@@ -624,7 +697,7 @@ function BillsContent() {
       }
       if (!(rCheque > 0)) {
         toast.error(
-          `Payment (R Cheque) aane ke baad hi Bill Receive me jayega (${bill.tenderUniqueId}).`
+          `Payment (R Cheque) aane ke baad hi Payment Receive me jayega (${bill.tenderUniqueId}).`
         );
         return;
       }
@@ -655,13 +728,13 @@ function BillsContent() {
         );
       }
       toast.success(
-        `${receiveModalBills.length} bill(s) payment recorded & moved to Bill Receive.`
+        `${receiveModalBills.length} bill(s) payment recorded & moved to Payment Receive.`
       );
       setReceiveModalBills([]);
       setReceiveDraftsById({});
       setSelectedIds([]);
     } catch (err) {
-      toast.error(err?.message || "Failed to move to Bill Receive.");
+      toast.error(err?.message || "Failed to move to Payment Receive.");
     } finally {
       setSubmitting(false);
     }
@@ -798,6 +871,128 @@ function BillsContent() {
     () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT),
     [scopedRecords]
   );
+  const overdueTimeList = useMemo(
+    () =>
+      scopedRecords.filter((r) => {
+        if (r.status === BILL_STATUS.BILL_PENDING) return false;
+        const linked = tenderMap[r.tenderId] || null;
+        const endDate = linked?.tenderEndDate || r.tenderEndDate || "";
+        const daysLeft = getDaysRemaining(endDate);
+        return daysLeft !== null && daysLeft < 0;
+      }),
+    [scopedRecords, tenderMap]
+  );
+
+  const overdueTimeCounts = useMemo(() => {
+    let pending = 0;
+    let pfEsic = 0;
+    let gst = 0;
+    let editing = 0;
+    let calling = 0;
+    overdueTimeList.forEach((r) => {
+      const stage = r.overdueTimeStage || OVERDUE_TIME_STAGE.PENDING;
+      if (stage === OVERDUE_TIME_STAGE.PF_ESIC) pfEsic += 1;
+      else if (stage === OVERDUE_TIME_STAGE.GST) gst += 1;
+      else if (stage === OVERDUE_TIME_STAGE.EDITING) editing += 1;
+      else if (stage === OVERDUE_TIME_STAGE.CALLING) calling += 1;
+      else pending += 1;
+    });
+    return {
+      total: overdueTimeList.length,
+      pending,
+      pfEsic,
+      gst,
+      editing,
+      calling,
+    };
+  }, [overdueTimeList]);
+
+  const overdueTabColors = {
+    activeClass: "bg-[#2e7d32] text-white border-[#1b5e20] ring-2 ring-emerald-300 shadow-xs",
+    inactiveClass: "bg-orange-100 text-orange-950 border-orange-300 hover:bg-orange-200",
+    badgeActive: "bg-white text-[#1b5e20]",
+    badgeInactive: "bg-orange-600 text-white",
+  };
+
+  const overdueSubTabs = [
+    { key: "pf-esic", label: "1. PF / ESIC (Arti mam)", count: overdueTimeCounts.pfEsic, ...overdueTabColors },
+    { key: "gst", label: "2. GST (Arti mam)", count: overdueTimeCounts.gst, ...overdueTabColors },
+    { key: "editing", label: "3. Editing (Naveen Sir)", count: overdueTimeCounts.editing, ...overdueTabColors },
+    { key: "calling", label: "4. Calling (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir)", count: overdueTimeCounts.calling, ...overdueTabColors },
+  ];
+
+  const receivedMonthGroups = useMemo(() => {
+    const byMonth = new Map();
+    receivedPipelineList.forEach((bill) => {
+      const monthKey = bill.billingMonth || "UNSPECIFIED";
+      const monthLabel =
+        bill.billingMonthLabel && !/^\d{4}-\d{2}$/.test(bill.billingMonthLabel)
+          ? bill.billingMonthLabel
+          : monthKey !== "UNSPECIFIED"
+          ? formatMonthLabel(monthKey)
+          : "Other";
+      const report =
+        billReportMap[makeBillReportDocId(bill.tenderId, bill.billingMonth)];
+      const { amount, received, tds, gst, difference, totalBalance } =
+        resolveBillReceiveAmounts(bill, report);
+
+      if (!byMonth.has(monthKey)) {
+        byMonth.set(monthKey, {
+          monthKey,
+          monthLabel,
+          count: 0,
+          billAmount: 0,
+          receivedAmount: 0,
+          deductions: 0,
+          balance: 0,
+        });
+      }
+      const g = byMonth.get(monthKey);
+      g.count += 1;
+      g.billAmount += amount;
+      g.receivedAmount += received;
+      g.deductions += tds + gst + difference;
+      g.balance += totalBalance;
+    });
+
+    return Array.from(byMonth.values()).sort((a, b) =>
+      b.monthKey.localeCompare(a.monthKey)
+    );
+  }, [receivedPipelineList, billReportMap]);
+
+  const receivedGrandTotals = useMemo(
+    () =>
+      receivedMonthGroups.reduce(
+        (acc, g) => {
+          acc.count += g.count;
+          acc.billAmount += g.billAmount;
+          acc.receivedAmount += g.receivedAmount;
+          acc.deductions += g.deductions;
+          acc.balance += g.balance;
+          return acc;
+        },
+        { count: 0, billAmount: 0, receivedAmount: 0, deductions: 0, balance: 0 }
+      ),
+    [receivedMonthGroups]
+  );
+
+  const visibleReceivedMonthGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return receivedMonthGroups;
+    return receivedMonthGroups.filter((g) => {
+      if (g.monthLabel.toLowerCase().includes(q)) return true;
+      return receivedPipelineList.some(
+        (r) =>
+          (r.billingMonth || "UNSPECIFIED") === g.monthKey &&
+          ((r.tenderUniqueId || "").toLowerCase().includes(q) ||
+            (r.tenderNumber || "").toLowerCase().includes(q) ||
+            (r.billNumber || "").toLowerCase().includes(q) ||
+            (r.firmName || "").toLowerCase().includes(q) ||
+            (r.departmentName || "").toLowerCase().includes(q) ||
+            (r.location || "").toLowerCase().includes(q))
+      );
+    });
+  }, [receivedMonthGroups, receivedPipelineList, search]);
 
   const tabs = [
     {
@@ -878,14 +1073,27 @@ function BillsContent() {
     },
     {
       key: "received",
-      label: "Bill Receive",
+      label: "Payment Receive",
       count: receivedPipelineBillCount,
-      showMonthlyValue: false,
-      oneMonthTotal: 0,
+      showMonthlyValue: true,
+      oneMonthTotal: receivedPipelineOneMonthTotal,
       activeClass: "bg-sky-700 text-white border-sky-800 ring-2 ring-sky-300 shadow-sm",
       inactiveClass: "bg-sky-100 text-sky-950 border-sky-300 hover:bg-sky-200",
       activeBadgeClass: "bg-white text-sky-800",
       inactiveBadgeClass: "bg-sky-700 text-white",
+      amountActiveClass: "text-sky-50",
+      amountInactiveClass: "text-sky-950",
+    },
+    {
+      key: "overdue-time",
+      label: "Over Due Time",
+      count: overdueTimeList.length,
+      showMonthlyValue: false,
+      oneMonthTotal: 0,
+      activeClass: "bg-rose-700 text-white border-rose-800 ring-2 ring-rose-300 shadow-sm",
+      inactiveClass: "bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200",
+      activeBadgeClass: "bg-white text-rose-800",
+      inactiveBadgeClass: "bg-rose-700 text-white",
     },
   ];
 
@@ -901,11 +1109,28 @@ function BillsContent() {
                 : tabs.filter((t) => t.key !== "all")
               ).map((t) => {
                 const isActive = activeTab === t.key;
+                const isReceivedTab = t.key === "received";
                 return (
-                  <div key={t.key} className="contents">
+                  <div
+                    key={t.key}
+                    ref={isReceivedTab ? receiveMenuRef : undefined}
+                    className={isReceivedTab ? "relative inline-flex items-stretch gap-1" : "contents"}
+                  >
                     <button
                       type="button"
-                      onClick={() => setTab(t.key)}
+                      onClick={() => {
+                        if (isReceivedTab) {
+                          if (!isActive) {
+                            setTab(t.key);
+                            setReceiveMenuOpen(true);
+                          } else {
+                            setReceiveMenuOpen((prev) => !prev);
+                          }
+                        } else {
+                          setReceiveMenuOpen(false);
+                          setTab(t.key);
+                        }
+                      }}
                       className={`px-2 py-1 rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
                         t.showMonthlyValue
                           ? "flex flex-col items-start justify-center text-left"
@@ -914,8 +1139,17 @@ function BillsContent() {
                     >
                       {t.showMonthlyValue ? (
                         <>
-                          <span className="text-[9.5px] font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
-                            {t.label} ({t.count})
+                          <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
+                            <span>
+                              {t.label} ({t.count})
+                            </span>
+                            {isReceivedTab && (
+                              <ChevronDown
+                                className={`h-3 w-3 transition-transform ${
+                                  receiveMenuOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                            )}
                           </span>
                           <span
                             className={`text-[10px] font-extrabold tabular-nums leading-tight whitespace-nowrap ${
@@ -940,10 +1174,186 @@ function BillsContent() {
                         </>
                       )}
                     </button>
+
+                    {isReceivedTab && receiveMenuOpen && (
+                      <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[330px] max-w-[92vw] rounded-xl border-[1.5px] border-slate-800 bg-white shadow-xl overflow-hidden">
+                        <div className="max-h-72 overflow-y-auto">
+                          <table className="w-full border-collapse text-[11px]">
+                            <thead className="sticky top-0 z-10">
+                              <tr className="bg-[#c9f2cc] text-slate-900 font-bold text-[10px] text-center">
+                                <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">
+                                  1
+                                </th>
+                                <th className="px-2.5 py-1 border-r border-b border-slate-500 whitespace-nowrap">
+                                  2
+                                </th>
+                                <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">
+                                  3
+                                </th>
+                                <th className="px-2.5 py-1 border-b border-slate-500 whitespace-nowrap">
+                                  4
+                                </th>
+                              </tr>
+                              <tr className="bg-[#fadbe3] text-slate-900 font-bold text-[10.5px]">
+                                <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">
+                                  SN
+                                </th>
+                                <th className="px-2.5 py-1.5 text-left border-r border-b border-slate-500 whitespace-nowrap">
+                                  Month
+                                </th>
+                                <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">
+                                  Bills
+                                </th>
+                                <th className="px-2.5 py-1.5 text-right border-b border-slate-500 whitespace-nowrap">
+                                  Received Amount
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="[&_tr:last-child>td]:border-b-0">
+                              <tr
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                  setReceiveMenuOpen(false);
+                                  setPage(1);
+                                  router.push("/bills?tab=received&month=ALL");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setReceiveMenuOpen(false);
+                                    setPage(1);
+                                    router.push("/bills?tab=received&month=ALL");
+                                  }
+                                }}
+                                className={`cursor-pointer font-bold transition-colors ${
+                                  isActive && monthParam === "ALL"
+                                    ? "bg-[#2e7d32] text-white"
+                                    : "bg-[#dcfce7] text-[#065f46] hover:bg-[#bbf7d0]"
+                                }`}
+                              >
+                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">
+                                  ALL
+                                </td>
+                                <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">
+                                  All Months
+                                </td>
+                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">
+                                  {receivedGrandTotals.count}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">
+                                  {formatCurrency(receivedGrandTotals.receivedAmount)}
+                                </td>
+                              </tr>
+                              <tr
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                  setReceiveMenuOpen(false);
+                                  setPage(1);
+                                  router.push("/bills?tab=received");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setReceiveMenuOpen(false);
+                                    setPage(1);
+                                    router.push("/bills?tab=received");
+                                  }
+                                }}
+                                className={`cursor-pointer font-bold transition-colors ${
+                                  isActive && !monthParam
+                                    ? "bg-[#063b2b] text-white"
+                                    : "bg-[#fde8c8] text-slate-900 hover:bg-[#fcd9a8]"
+                                }`}
+                              >
+                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">
+                                  ★
+                                </td>
+                                <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">
+                                  Month-wise Summary
+                                </td>
+                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">
+                                  {receivedGrandTotals.count}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">
+                                  {formatCurrency(receivedGrandTotals.receivedAmount)}
+                                </td>
+                              </tr>
+                              {receivedMonthGroups.map((g, idx) => {
+                                const isSelected = isActive && monthParam === g.monthKey;
+                                const targetUrl = `/bills?tab=received&month=${g.monthKey}`;
+                                return (
+                                  <tr
+                                    key={g.monthKey}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                      setReceiveMenuOpen(false);
+                                      setPage(1);
+                                      router.push(targetUrl);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        setReceiveMenuOpen(false);
+                                        setPage(1);
+                                        router.push(targetUrl);
+                                      }
+                                    }}
+                                    className={`cursor-pointer font-semibold transition-colors ${
+                                      isSelected
+                                        ? "bg-sky-700 text-white"
+                                        : idx % 2 === 0
+                                        ? "bg-white text-slate-900 hover:bg-[#f8ecd0]"
+                                        : "bg-[#fdf5e2] text-slate-900 hover:bg-[#f8ecd0]"
+                                    }`}
+                                  >
+                                    <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-300 whitespace-nowrap">
+                                      {g.monthLabel}
+                                    </td>
+                                    <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums font-bold">
+                                      {g.count}
+                                    </td>
+                                    <td
+                                      className={`px-2.5 py-1.5 text-right border-b border-slate-300 tabular-nums font-bold whitespace-nowrap ${
+                                        isSelected ? "text-sky-50" : "text-[#065f46]"
+                                      }`}
+                                    >
+                                      {formatCurrency(g.receivedAmount)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                     {activeTab !== "all" && t.key === "sent" && (
                       <div
                         className="flex flex-col items-start justify-center px-2 py-1 rounded-lg border border-slate-800 bg-[#043929] text-white whitespace-nowrap shadow-xs"
                         title="Total Bills & 1 Month Tender Value (Bill Not Ready se Bill Department Send tak)"
+                      >
+                        <span className="text-[9.5px] font-bold uppercase tracking-tight text-emerald-200 leading-tight whitespace-nowrap">
+                          Total ({activePipelineBillCount})
+                        </span>
+                        <span className="text-[10px] font-extrabold text-amber-200 tabular-nums leading-tight whitespace-nowrap">
+                          {formatCurrency(activePipelineOneMonthTotal)}
+                        </span>
+                      </div>
+                    )}
+                    {activeTab !== "all" && t.key === "received" && (
+                      <div
+                        className="flex flex-col items-start justify-center px-2 py-1 rounded-lg border border-slate-800 bg-[#063b2b] text-white whitespace-nowrap shadow-xs"
+                        title={`Grand Total: Pending (${activePipelineBillCount}) + Payment Receive (${receivedPipelineBillCount}) = ${totalWorkflowBillCount} • ${formatCurrency(
+                          activePipelineOneMonthTotal
+                        )} + ${formatCurrency(receivedPipelineOneMonthTotal)} = ${formatCurrency(
+                          totalWorkflowOneMonthTotal
+                        )}`}
                       >
                         <span className="text-[9.5px] font-bold uppercase tracking-tight text-emerald-200 leading-tight whitespace-nowrap">
                           Total ({totalWorkflowBillCount})
@@ -953,21 +1363,37 @@ function BillsContent() {
                         </span>
                       </div>
                     )}
-                    {activeTab !== "all" && t.key === "received" && (
-                      <div
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border border-[#063b2b] bg-[#063b2b] text-white whitespace-nowrap shadow-xs"
-                        title={`Total (${totalWorkflowBillCount}) - Bill Receive (${receivedPipelineBillCount}) = ${remainingAfterReceiveCount}`}
-                      >
-                        <span>Total</span>
-                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-300 text-[#063b2b] text-[10px] font-extrabold leading-none tabular-nums">
-                          {remainingAfterReceiveCount}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 );
               })}
             </div>
+
+            {activeTab === "overdue-time" && (
+              <div className="flex flex-nowrap items-center gap-1 pt-2 border-t border-slate-200 overflow-x-auto w-full">
+                {overdueSubTabs.map((sub) => {
+                  const isActive = overdueSubTab === sub.key;
+                  return (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      onClick={() => setOverdueSubTab(sub.key)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                        isActive ? sub.activeClass : sub.inactiveClass
+                      }`}
+                    >
+                      <span>{sub.label}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
+                          isActive ? sub.badgeActive : sub.badgeInactive
+                        }`}
+                      >
+                        {sub.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {activeTab === "all" && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1060,7 +1486,17 @@ function BillsContent() {
                 ? "No tenders in Send to Supervisor"
                 : activeTab === "sent"
                 ? "No tenders in Bill Department Send"
-                : "No tenders in Bill Receive"
+                : activeTab === "received"
+                ? "No tenders in Payment Receive"
+                : overdueSubTab === "pf-esic"
+                ? "No tenders in PF / ESIC (Arti mam)"
+                : overdueSubTab === "gst"
+                ? "No tenders in GST (Arti mam)"
+                : overdueSubTab === "editing"
+                ? "No tenders in Editing (Naveen Sir)"
+                : overdueSubTab === "calling"
+                ? "No tenders in Calling (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir)"
+                : "No Over Due Time tenders"
             }
             description={
               activeTab === "all"
@@ -1075,27 +1511,164 @@ function BillsContent() {
                 ? "Select tenders in Bill Office Hold and click Send to Supervisor."
                 : activeTab === "sent"
                 ? "Select tenders in Send to Supervisor and click Send to Bill Department Send."
-                : "Select tenders in Bill Department Send and click Send to Bill Receive."
+                : activeTab === "received"
+                ? "Select tenders in Bill Department Send and click Send to Payment Receive."
+                : overdueSubTab === "pending"
+                ? "Select tenders using checkboxes in Over Due Time and send them to PF / ESIC, GST, Editing, or Calling."
+                : "Select tenders in Over Due Time and send them here."
             }
           />
+        ) : activeTab === "received" && !monthParam ? (
+          <div className="ledger-table-wrap">
+            <div className="overflow-x-auto">
+              <table className="ledger-table">
+                <thead>
+                  <tr className="ledger-num-row">
+                    <th className="w-12 text-center">S.No</th>
+                    <th>1</th>
+                    <th className="text-center">2</th>
+                    <th className="text-right">3</th>
+                    <th className="text-right">4</th>
+                    <th className="text-right">5</th>
+                    <th className="text-right">6</th>
+                    <th className="text-right">7</th>
+                  </tr>
+                  <tr className="ledger-head-row">
+                    <th className="text-center">SN</th>
+                    <th>Month</th>
+                    <th className="text-center">Total Bills</th>
+                    <th className="text-right">Bill Send Amount</th>
+                    <th className="text-right">Payment Received</th>
+                    <th className="text-right">TDS / GST / Diff</th>
+                    <th className="text-right">Balance</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="ledger-total-row">
+                    <td className="text-center">TOTAL</td>
+                    <td>{visibleReceivedMonthGroups.length} Month(s)</td>
+                    <td className="text-center whitespace-nowrap">
+                      {receivedGrandTotals.count} Bill(s)
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(receivedGrandTotals.billAmount)}
+                    </td>
+                    <td className="text-right whitespace-nowrap text-[#065f46]">
+                      +{formatCurrency(receivedGrandTotals.receivedAmount)}
+                    </td>
+                    <td className="text-right whitespace-nowrap text-amber-800">
+                      {formatCurrency(receivedGrandTotals.deductions)}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(receivedGrandTotals.balance)}
+                    </td>
+                    <td className="text-right">—</td>
+                  </tr>
+                  {visibleReceivedMonthGroups.map((g, idx) => (
+                    <tr
+                      key={g.monthKey}
+                      onClick={() => {
+                        setPage(1);
+                        router.push(`/bills?tab=received&month=${g.monthKey}`);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <td className="text-center font-semibold text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-[#063b2b] border border-emerald-200 text-xs font-bold">
+                          <Calendar className="h-3.5 w-3.5 text-[#0b6e4f]" />
+                          {g.monthLabel}
+                        </span>
+                      </td>
+                      <td className="text-center font-bold text-slate-800 whitespace-nowrap">
+                        {g.count} Bill(s)
+                      </td>
+                      <td className="text-right whitespace-nowrap font-semibold text-slate-900">
+                        {formatCurrency(g.billAmount)}
+                      </td>
+                      <td className="text-right whitespace-nowrap font-extrabold text-[#065f46]">
+                        +{formatCurrency(g.receivedAmount)}
+                      </td>
+                      <td className="text-right whitespace-nowrap font-semibold text-amber-800">
+                        {formatCurrency(g.deductions)}
+                      </td>
+                      <td className="text-right whitespace-nowrap font-bold text-slate-900">
+                        {formatCurrency(g.balance)}
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPage(1);
+                            router.push(`/bills?tab=received&month=${g.monthKey}`);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0b6e4f] hover:bg-[#08523b] text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                        >
+                          <span>Open Month</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         ) : activeTab === "received" ? (
-          <BillReceiveTable
-            filtered={filtered}
-            paginated={paginated}
-            page={page}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
-              setPage(1);
-            }}
-            billReportMap={billReportMap}
-            tenderMap={tenderMap}
-            userProfile={userProfile}
-            onOpenReport={(b, sheetId) => setReportBill({ bill: b, sheetId })}
-            onOpenLedger={(b) => setLedgerBill(b)}
-            onViewBill={(b) => setViewBill(b)}
-          />
+          <div className="space-y-2.5">
+            <div className="bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    router.push("/bills?tab=received");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-sky-900 font-bold hover:bg-sky-100 cursor-pointer"
+                >
+                  <span>← Month-wise Summary</span>
+                </button>
+                <span className="font-bold text-slate-900">
+                  {monthParam === "ALL"
+                    ? "All Months"
+                    : formatMonthLabel(monthParam)}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#065f46] border border-emerald-300 font-extrabold">
+                  {filtered.length} Bill(s) • Received:{" "}
+                  {formatCurrency(
+                    filtered.reduce((sum, bill) => {
+                      const rep =
+                        billReportMap[
+                          makeBillReportDocId(bill.tenderId, bill.billingMonth)
+                        ];
+                      return sum + resolveBillReceiveAmounts(bill, rep).received;
+                    }, 0)
+                  )}
+                </span>
+              </div>
+            </div>
+            <BillReceiveTable
+              filtered={filtered}
+              paginated={paginated}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              billReportMap={billReportMap}
+              tenderMap={tenderMap}
+              userProfile={userProfile}
+              onOpenReport={(b, sheetId) => setReportBill({ bill: b, sheetId })}
+              onOpenLedger={(b) => setLedgerBill(b)}
+              onViewBill={(b) => setViewBill(b)}
+            />
+          </div>
         ) : (
           <div className="ledger-table-wrap">
             <div className="overflow-x-auto">
@@ -1190,7 +1763,8 @@ function BillsContent() {
                     const endDate = linkedTender?.tenderEndDate || b.tenderEndDate || "";
                     const daysLeft = getDaysRemaining(endDate);
                     const isOverdue =
-                      b.status !== BILL_STATUS.BILL_RECEIVED &&
+                      (b.status !== BILL_STATUS.BILL_RECEIVED ||
+                        activeTab === "overdue-time") &&
                       daysLeft !== null &&
                       daysLeft < 0;
                     const sheetCompleted = isAttendanceSheetCompleted(
@@ -1267,6 +1841,9 @@ function BillsContent() {
                       </td>
                       <td className="whitespace-nowrap">
                         <div className={isOverdue ? "font-semibold text-rose-700" : "text-slate-700"}>
+                          <span className={isOverdue ? "font-semibold text-rose-600" : "font-semibold text-slate-500"}>
+                            Tender End Date:
+                          </span>{" "}
                           {formatDate(endDate)}
                         </div>
                         {isOverdue && (
@@ -1319,6 +1896,14 @@ function BillsContent() {
                       <td>
                         <div className="flex flex-col items-start gap-1">
                           <StatusBadge status={b.status} type="bill" />
+                          {activeTab === "overdue-time" &&
+                            b.overdueTimeStage &&
+                            b.overdueTimeStage !== OVERDUE_TIME_STAGE.PENDING && (
+                              <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold whitespace-nowrap">
+                                {OVERDUE_TIME_STAGE_LABELS[b.overdueTimeStage] ||
+                                  b.overdueTimeStage}
+                              </span>
+                            )}
                           {b.billNumber && (
                             <span className="inline-flex px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold whitespace-nowrap">
                               Bill No: {b.billNumber}
@@ -1396,7 +1981,82 @@ function BillsContent() {
         )}
 
         {/* Step-by-step Billing Action Card */}
-        {activeTab !== "received" && (
+        {activeTab === "overdue-time" && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
+            {overdueSubTab !== "pf-esic" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.PF_ESIC)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO PF / ESIC (Arti mam){" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {overdueSubTab !== "gst" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.GST)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO GST (Arti mam){" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {overdueSubTab !== "editing" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.EDITING)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO EDITING (Naveen Sir){" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {overdueSubTab !== "calling" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.CALLING)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  SEND TO CALLING (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir){" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {overdueSubTab !== "pending" && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.PENDING)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+              >
+                <span>
+                  MOVE TO OVER DUE TIME{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeTab !== "received" && activeTab !== "overdue-time" && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
             {activeTab === "all" && (
               <button
@@ -1481,7 +2141,7 @@ function BillsContent() {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
               >
                 <span>
-                  SEND TO BILL RECEIVE{" "}
+                  SEND TO PAYMENT RECEIVE{" "}
                   {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
                 </span>
                 <ArrowRight className="h-4 w-4" />
@@ -1709,7 +2369,7 @@ function BillsContent() {
           if (submitting) return;
           setReceiveModalBills([]);
         }}
-        title="Payment Details — Send to Bill Receive"
+        title="Payment Details — Send to Payment Receive"
         subtitle={
           receiveModalBills.length === 1
             ? `${receiveModalBills[0]?.tenderUniqueId} • Bill No: ${
@@ -1734,7 +2394,7 @@ function BillsContent() {
               disabled={submitting}
               className="px-4 py-2 text-xs font-semibold text-white bg-[#2e7d32] hover:bg-[#236127] rounded-lg disabled:opacity-50"
             >
-              {submitting ? "Saving..." : "Confirm Payment & Move to Bill Receive"}
+              {submitting ? "Saving..." : "Confirm Payment & Move to Payment Receive"}
             </button>
           </>
         }
@@ -1746,7 +2406,7 @@ function BillsContent() {
         >
           <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#063b2b]">
             <p className="font-semibold">
-              Payment aane ke baad hi bill Bill Receive me jayega.
+              Payment aane ke baad hi bill Payment Receive me jayega.
             </p>
             <p className="text-[11px] text-slate-600 mt-0.5">
               Neeche har selected bill ke liye <strong>R Cheque</strong>,{" "}

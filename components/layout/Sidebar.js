@@ -61,6 +61,7 @@ export function Sidebar({
       pathname.startsWith("/staff-phones") ||
       pathname.startsWith("/labour-records") ||
       pathname.startsWith("/labour-attendance") ||
+      pathname.startsWith("/bank") ||
       pathname.startsWith("/emd") ||
       pathname.startsWith("/masters") ||
       pathname.startsWith("/users") ||

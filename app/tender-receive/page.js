@@ -952,7 +952,7 @@ function TenderReceiveContent() {
                             {formatDate(t.tenderStartDate)}
                           </div>
                           <div className="text-[11px] text-slate-900 font-medium">
-                            <span className="font-semibold text-slate-500">END:</span>{" "}
+                            <span className="font-semibold text-slate-500">TENDER END DATE:</span>{" "}
                             {formatDate(t.tenderEndDate)}
                           </div>
                           {t.holdEndDate && (

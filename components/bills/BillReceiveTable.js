@@ -26,7 +26,7 @@ function getMonthDisplay(bill) {
   return formatMonthLabel(bill?.billingMonth);
 }
 
-function resolveBaseRowValues(bill, report) {
+export function resolveBillReceiveAmounts(bill, report) {
   const reportGrandTotal =
     toNum(report?.bBillAmountWithoutTax) + toNum(report?.bGst18);
   const amount =
@@ -61,6 +61,16 @@ function resolveBaseRowValues(bill, report) {
     toNum(bill.differenceAmount) > 0
       ? toNum(bill.differenceAmount)
       : toNum(report?.bDifference);
+
+  const totalBalance = amount - (received + tds + gst + difference);
+  return { amount, received, tds, gst, difference, totalBalance };
+}
+
+function resolveBaseRowValues(bill, report) {
+  const { amount, received, tds, gst, difference } = resolveBillReceiveAmounts(
+    bill,
+    report
+  );
 
   return {
     departmentSendDate:

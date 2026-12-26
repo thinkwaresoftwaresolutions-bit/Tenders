@@ -339,7 +339,7 @@ export default function TenderReadyPage() {
                             {formatDate(t.readyDate)}
                           </div>
                           <div className="text-[11px] text-slate-800 font-medium mt-0.5">
-                            <span className="font-semibold text-slate-500">END:</span>{" "}
+                            <span className="font-semibold text-slate-500">TENDER END DATE:</span>{" "}
                             {formatDate(t.tenderEndDate)}
                           </div>
                         </td>

@@ -197,6 +197,15 @@ function LabourRecordsContent() {
       });
   }, [monthScopedBills, effectiveLabourFilter, labourCountByTender, search, tenderMap]);
 
+  const totalFilteredLabour = useMemo(
+    () =>
+      filtered.reduce(
+        (sum, b) => sum + (labourCountByTender[b.tenderId] || 0),
+        0
+      ),
+    [filtered, labourCountByTender]
+  );
+
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
     (page - 1) * effectivePageSize,
@@ -297,7 +306,8 @@ function LabourRecordsContent() {
                     <th>3</th>
                     <th>4</th>
                     <th>5</th>
-                    <th className="text-right">6</th>
+                    <th className="text-center">6</th>
+                    <th className="text-right">7</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th className="text-center">SN</th>
@@ -306,10 +316,19 @@ function LabourRecordsContent() {
                     <th>Firm</th>
                     <th>Partner</th>
                     <th>Location, Dept &amp; Work Type</th>
+                    <th className="text-center">Total Labour</th>
                     <th className="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
+                  <tr className="ledger-total-row">
+                    <td className="text-center">TOTAL</td>
+                    <td colSpan={5}>{filtered.length} Tender(s)</td>
+                    <td className="text-center whitespace-nowrap">
+                      {totalFilteredLabour} Labour
+                    </td>
+                    <td />
+                  </tr>
                   {paginated.map((b, idx) => {
                     const linked = tenderMap[b.tenderId];
                     const monthLabel =
@@ -353,17 +372,23 @@ function LabourRecordsContent() {
                             Loc: {b.location || linked?.location || "-"}
                           </div>
                         </td>
+                        <td className="text-center whitespace-nowrap">
+                          {(labourCountByTender[b.tenderId] || 0) > 0 ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#063b2b] border border-emerald-300 text-[11px] font-bold"
+                              title="Total Added Labour"
+                            >
+                              <Users className="h-3 w-3 text-[#0b6e4f]" />
+                              {labourCountByTender[b.tenderId]} Labour
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400 font-medium">
+                              -
+                            </span>
+                          )}
+                        </td>
                         <td className="text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            {(labourCountByTender[b.tenderId] || 0) > 0 && (
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-[#063b2b] border border-emerald-300 text-[11px] font-bold"
-                                title="Total Added Labour"
-                              >
-                                <Users className="h-3 w-3 text-[#0b6e4f]" />
-                                {labourCountByTender[b.tenderId]} Labour
-                              </span>
-                            )}
                             <Link
                               href={`/tenders?id=${b.tenderId}`}
                               className="p-1.5 text-slate-500 hover:text-[#0b6e4f] hover:bg-emerald-50 rounded-md"

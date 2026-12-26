@@ -381,7 +381,7 @@ function OverdueTendersContent() {
                           START: {formatDate(item.startDate)}
                         </div>
                         <div className="text-[11px] font-semibold text-rose-700 mt-0.5">
-                          END: {formatDate(item.endDate)}
+                          Tender End Date: {formatDate(item.endDate)}
                         </div>
                         {item.finalEndDate && (
                           <div className="text-[10px] font-semibold text-rose-900 mt-0.5">

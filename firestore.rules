@@ -174,5 +174,11 @@ service cloud.firestore {
       allow read: if isActiveUser();
       allow create, update, delete: if isActiveUser();
     }
+
+    // Bank Accounts & Layzer (Ledger)
+    match /bankAccounts/{bankId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isActiveUser();
+    }
   }
 }

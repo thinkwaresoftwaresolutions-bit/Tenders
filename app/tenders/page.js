@@ -234,7 +234,7 @@ function TenderDetailContent() {
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDate(tender.tenderStartDate)}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">End Date</dt>
+                  <dt className="text-slate-500">Tender End Date</dt>
                   <dd className="font-medium text-slate-900 mt-0.5">{formatDate(tender.tenderEndDate)}</dd>
                 </div>
                 {(tender.holdEndDate || tender.holdDays) && (

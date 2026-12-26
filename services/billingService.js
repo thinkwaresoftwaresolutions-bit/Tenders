@@ -13,7 +13,12 @@ import {
   arrayUnion,
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "@/lib/firebase";
-import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
+import {
+  BILL_STATUS,
+  OVERDUE_TIME_STAGE,
+  OVERDUE_TIME_STAGE_LABELS,
+  USER_ROLES,
+} from "@/constants/tenderConstants";
 import { formatMonthLabel, getTodayISO } from "@/utils/formatters";
 import { parseBillDateSpec } from "@/utils/billDateUtils";
 import { uploadFileToStorage } from "@/services/storageService";
@@ -791,6 +796,40 @@ export async function moveBillToOverdue(
     performedBy: user?.uid || "",
     performedByName: user?.name || user?.email || "User",
     remarks: (remarks || "").trim() || "Tender end date exceeded",
+    entityType: "BILL",
+    entityId: bill.id,
+  });
+}
+
+export async function moveBillOverdueTimeStage(bill, stageKey, user) {
+  if (!bill?.id) throw new Error("Invalid billing record.");
+  if (!Object.values(OVERDUE_TIME_STAGE).includes(stageKey)) {
+    throw new Error("Invalid Over Due Time menu selection.");
+  }
+  const today = getTodayISO();
+  const isReset = stageKey === OVERDUE_TIME_STAGE.PENDING;
+  const stageLabel = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
+
+  await applyBillDocUpdate(bill.id, {
+    overdueTimeStage: isReset ? "" : stageKey,
+    overdueTimeStageDate: isReset ? "" : today,
+  });
+
+  await logActivity({
+    tenderId: bill.tenderId,
+    tenderUniqueId: bill.tenderUniqueId,
+    tenderNumber: bill.tenderNumber,
+    previousStatus: bill.status,
+    newStatus: bill.status,
+    actionName: isReset
+      ? `Moved back to Over Due Time (${bill.billingMonthLabel || ""})`
+      : `Over Due Time → ${stageLabel} (${bill.billingMonthLabel || ""})`,
+    actionDate: today,
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: isReset
+      ? "Returned to Over Due Time pending list"
+      : `Assigned to ${stageLabel}`,
     entityType: "BILL",
     entityId: bill.id,
   });

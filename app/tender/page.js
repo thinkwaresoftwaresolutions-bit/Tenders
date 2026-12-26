@@ -120,6 +120,13 @@ export default function TenderHubPage() {
         icon: CalendarCheck,
         roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
       },
+      {
+        id: "bank",
+        label: "BANK",
+        href: "/bank",
+        icon: Landmark,
+        roles: [USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.EMPLOYEE],
+      },
     ],
     []
   );
