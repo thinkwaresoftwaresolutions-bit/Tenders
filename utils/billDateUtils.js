@@ -23,11 +23,6 @@ const PRE_SUPERVISOR_BILL_STATUSES = new Set([
   BILL_STATUS.BILL_HOLD,
 ]);
 
-const PRE_DEPARTMENT_SENT_BILL_STATUSES = new Set([
-  ...PRE_SUPERVISOR_BILL_STATUSES,
-  BILL_STATUS.BILL_SUPERVISOR,
-]);
-
 /**
  * Return bill-date overdue evaluation when a Make Current Bill record has not yet
  * reached Send to Supervisor (BILL_SUPERVISOR / BILL_SENT / BILL_RECEIVED) and its
@@ -71,16 +66,16 @@ export function getChequeWindowForMonth(monthKey, chequeDateRaw) {
 }
 
 /**
- * Return cheque-receive overdue evaluation when an active Make Current Bill record
- * has not yet been sent to Bill Department Send (BILL_SENT / BILL_RECEIVED) and its
- * month-wise Cheque Receive Date has passed.
+ * Return cheque-receive overdue evaluation when a Make Current Bill record has been
+ * sent to Bill Department Send (BILL_SENT) and its month-wise Cheque Receive Date
+ * has passed without yet moving to Payment Receive.
  */
 export function getChequeReceiveOverdueInfo(
   bill,
   tender = null,
   todayISO = getTodayISO()
 ) {
-  if (!bill || !PRE_DEPARTMENT_SENT_BILL_STATUSES.has(bill.status)) {
+  if (!bill || bill.status !== BILL_STATUS.BILL_SENT) {
     return null;
   }
   const rawChequeDate =

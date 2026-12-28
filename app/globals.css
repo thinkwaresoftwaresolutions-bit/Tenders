@@ -28,6 +28,18 @@ body {
   overflow-x: hidden;
 }
 
+/* Remove number input up/down spinner buttons globally */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Ledger / Spreadsheet Grid Table Theme */
 .ledger-table-wrap {
   background-color: #ffffff;

@@ -1825,7 +1825,7 @@ function BillsContent() {
                 ? "Select tenders in Bill Department Send and click Send to Payment Receive."
                 : activeTab === "cheque-overdue"
                 ? chequeSubTab === "pending"
-                  ? "Bills not yet sent to Bill Department Send whose Cheque Receive Date has passed appear here."
+                  ? "Bills sent to Bill Department Send whose Cheque Receive Date has passed appear here."
                   : "Select tenders in Cheque Receive Overdue and send them here."
                 : overdueSubTab === "pending"
                 ? "Select tenders using checkboxes in Bill Date Over Due and send them to PF / ESIC, GST, Editing, or Calling boxes."
