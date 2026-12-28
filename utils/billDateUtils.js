@@ -16,30 +16,29 @@ const COMPLETED_BILL_STATUSES = new Set([
   BILL_STATUS.BILL_RECEIVED,
 ]);
 
-const PRE_DEPARTMENT_SENT_BILL_STATUSES = new Set([
+const PRE_SUPERVISOR_BILL_STATUSES = new Set([
   BILL_STATUS.BILL_NOT_READY,
   BILL_STATUS.BILL_CURRENT,
   BILL_STATUS.BILL_PROCESS,
   BILL_STATUS.BILL_HOLD,
-  BILL_STATUS.BILL_SUPERVISOR,
 ]);
 
-const PRE_RECEIVED_BILL_STATUSES = new Set([
-  ...PRE_DEPARTMENT_SENT_BILL_STATUSES,
-  BILL_STATUS.BILL_SENT,
+const PRE_DEPARTMENT_SENT_BILL_STATUSES = new Set([
+  ...PRE_SUPERVISOR_BILL_STATUSES,
+  BILL_STATUS.BILL_SUPERVISOR,
 ]);
 
 /**
  * Return bill-date overdue evaluation when a Make Current Bill record has not yet
- * reached Bill Department Send (BILL_SENT / BILL_RECEIVED) and its billing-month
- * Bill Send window (e.g. "26-2" for Nov 2026 -> due by 2 Dec 2026) has passed.
+ * reached Send to Supervisor (BILL_SUPERVISOR / BILL_SENT / BILL_RECEIVED) and its
+ * billing-month Bill Send window (e.g. "26-2" for Nov 2026 -> due by 2 Dec 2026) has passed.
  */
 export function getBillDateOverdueInfo(
   bill,
   tender = null,
   todayISO = getTodayISO()
 ) {
-  if (!bill || !PRE_DEPARTMENT_SENT_BILL_STATUSES.has(bill.status)) {
+  if (!bill || !PRE_SUPERVISOR_BILL_STATUSES.has(bill.status)) {
     return null;
   }
   const rawBillDate = tender?.tenderDate || bill.tenderDate || "";
@@ -73,14 +72,15 @@ export function getChequeWindowForMonth(monthKey, chequeDateRaw) {
 
 /**
  * Return cheque-receive overdue evaluation when an active Make Current Bill record
- * has not yet been sent to Payment Receive (BILL_RECEIVED) past its month-wise Cheque Receive Date.
+ * has not yet been sent to Bill Department Send (BILL_SENT / BILL_RECEIVED) and its
+ * month-wise Cheque Receive Date has passed.
  */
 export function getChequeReceiveOverdueInfo(
   bill,
   tender = null,
   todayISO = getTodayISO()
 ) {
-  if (!bill || !PRE_RECEIVED_BILL_STATUSES.has(bill.status)) {
+  if (!bill || !PRE_DEPARTMENT_SENT_BILL_STATUSES.has(bill.status)) {
     return null;
   }
   const rawChequeDate =

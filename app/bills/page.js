@@ -2184,7 +2184,9 @@ function BillsContent() {
                             today
                           );
                           const isFinished =
-                            !deptPendingOverdue && isBillCompletedForDateRule(b);
+                            !deptPendingOverdue &&
+                            (b.status === BILL_STATUS.BILL_SUPERVISOR ||
+                              isBillCompletedForDateRule(b));
                           return (
                             <div className="mt-1 space-y-0.5">
                               {bd && (
