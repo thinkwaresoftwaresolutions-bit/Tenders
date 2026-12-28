@@ -73,7 +73,7 @@ export const BILL_STATUS_LABELS = {
   [BILL_STATUS.BILL_SUPERVISOR]: "Send to Supervisor",
   [BILL_STATUS.BILL_SENT]: "Bill Department Send",
   [BILL_STATUS.BILL_RECEIVED]: "Payment Receive",
-  [BILL_STATUS.BILL_OVERDUE]: "Over Due Time Tender",
+  [BILL_STATUS.BILL_OVERDUE]: "Bill Date Over Due",
 };
 
 export const BILL_STATUS_COLORS = {
@@ -93,15 +93,21 @@ export const OVERDUE_TIME_STAGE = {
   PF_ESIC: "PF_ESIC",
   GST: "GST",
   EDITING: "EDITING",
-  CALLING: "CALLING",
+  CALLING_1: "CALLING_1",
+  CALLING_2: "CALLING_2",
+  CALLING_3: "CALLING_3",
+  CALLING_4: "CALLING_4",
 };
 
 export const OVERDUE_TIME_STAGE_LABELS = {
-  [OVERDUE_TIME_STAGE.PENDING]: "Over Due Time",
+  [OVERDUE_TIME_STAGE.PENDING]: "Bill Date Over Due",
   [OVERDUE_TIME_STAGE.PF_ESIC]: "PF / ESIC (Arti mam)",
   [OVERDUE_TIME_STAGE.GST]: "GST (Arti mam)",
   [OVERDUE_TIME_STAGE.EDITING]: "Editing (Naveen Sir)",
-  [OVERDUE_TIME_STAGE.CALLING]: "Calling (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir)",
+  [OVERDUE_TIME_STAGE.CALLING_1]: "Calling 1 - Ummed Sir",
+  [OVERDUE_TIME_STAGE.CALLING_2]: "Calling 2 - Rakshit Sir",
+  [OVERDUE_TIME_STAGE.CALLING_3]: "Calling 3 - Arti mam",
+  [OVERDUE_TIME_STAGE.CALLING_4]: "Calling 4 - Sharvan Sir",
 };
 
 export const EMD_STATUS = {

@@ -16,6 +16,89 @@ const COMPLETED_BILL_STATUSES = new Set([
   BILL_STATUS.BILL_RECEIVED,
 ]);
 
+const PRE_DEPARTMENT_SENT_BILL_STATUSES = new Set([
+  BILL_STATUS.BILL_NOT_READY,
+  BILL_STATUS.BILL_CURRENT,
+  BILL_STATUS.BILL_PROCESS,
+  BILL_STATUS.BILL_HOLD,
+  BILL_STATUS.BILL_SUPERVISOR,
+]);
+
+const PRE_RECEIVED_BILL_STATUSES = new Set([
+  ...PRE_DEPARTMENT_SENT_BILL_STATUSES,
+  BILL_STATUS.BILL_SENT,
+]);
+
+/**
+ * Return bill-date overdue evaluation when a Make Current Bill record has not yet
+ * reached Bill Department Send (BILL_SENT / BILL_RECEIVED) and its billing-month
+ * Bill Send window (e.g. "26-2" for Nov 2026 -> due by 2 Dec 2026) has passed.
+ */
+export function getBillDateOverdueInfo(
+  bill,
+  tender = null,
+  todayISO = getTodayISO()
+) {
+  if (!bill || !PRE_DEPARTMENT_SENT_BILL_STATUSES.has(bill.status)) {
+    return null;
+  }
+  const rawBillDate = tender?.tenderDate || bill.tenderDate || "";
+  if (!rawBillDate || !bill.billingMonth) return null;
+  const info = evaluateBillDateStatus(bill.billingMonth, rawBillDate, todayISO);
+  if (!info || !info.isOverdue) return null;
+  return info;
+}
+
+/**
+ * Compute concrete YYYY-MM-DD cheque receive window for a given billing month.
+ * Cheque receive happens in the month following the billing month (e.g. Nov "10-15" -> 10-15 Dec).
+ */
+export function getChequeWindowForMonth(monthKey, chequeDateRaw) {
+  const spec = parseBillDateSpec(chequeDateRaw);
+  if (!spec) return null;
+
+  if (spec.mode === "EXACT_DATE") {
+    return {
+      windowStartDate: spec.exactDate,
+      windowEndDate: spec.exactDate,
+      wrapsNextMonth: false,
+      raw: spec.raw,
+    };
+  }
+
+  if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return null;
+  const chequeBaseMonth = shiftMonthKey(monthKey, 1);
+  return getBillWindowForMonth(chequeBaseMonth, chequeDateRaw);
+}
+
+/**
+ * Return cheque-receive overdue evaluation when an active Make Current Bill record
+ * has not yet been sent to Payment Receive (BILL_RECEIVED) past its month-wise Cheque Receive Date.
+ */
+export function getChequeReceiveOverdueInfo(
+  bill,
+  tender = null,
+  todayISO = getTodayISO()
+) {
+  if (!bill || !PRE_RECEIVED_BILL_STATUSES.has(bill.status)) {
+    return null;
+  }
+  const rawChequeDate =
+    tender?.billReceiveDate || bill.billReceiveDate || "10-15";
+  if (!rawChequeDate || !bill.billingMonth) return null;
+  const win = getChequeWindowForMonth(bill.billingMonth, rawChequeDate);
+  if (!win || todayISO <= win.windowEndDate) return null;
+  const daysOverdue = Math.max(
+    1,
+    Number(getDaysBetween(win.windowEndDate, todayISO) || 0)
+  );
+  return {
+    ...win,
+    isOverdue: true,
+    daysOverdue,
+  };
+}
+
 const ACTIVE_BILLABLE_TENDER_STATUSES = new Set([
   TENDER_STATUS.TENDER_RECEIVE_RUN,
   TENDER_STATUS.TENDER_HOLD,

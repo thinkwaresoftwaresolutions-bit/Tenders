@@ -71,8 +71,131 @@ import {
 } from "@/utils/formatters";
 import {
   evaluateBillDateStatus,
+  getBillDateOverdueInfo,
+  getChequeReceiveOverdueInfo,
   isBillCompletedForDateRule,
 } from "@/utils/billDateUtils";
+
+function MonthWiseExcelDropdown({
+  tabKey,
+  isActive,
+  monthParam,
+  amountHeader,
+  monthGroups,
+  grandTotals,
+  getAmount,
+  getTotalAmount,
+  onSelect,
+}) {
+  return (
+    <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 z-30 min-w-[330px] max-w-[92vw] rounded-xl border-[1.5px] border-slate-800 bg-white shadow-xl overflow-hidden">
+      <div className="max-h-72 overflow-y-auto">
+        <table className="w-full border-collapse text-[11px]">
+          <thead className="sticky top-0 z-10">
+            <tr className="bg-[#c9f2cc] text-slate-900 font-bold text-[10px] text-center">
+              <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">1</th>
+              <th className="px-2.5 py-1 border-r border-b border-slate-500 whitespace-nowrap">2</th>
+              <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">3</th>
+              <th className="px-2.5 py-1 border-b border-slate-500 whitespace-nowrap">4</th>
+            </tr>
+            <tr className="bg-[#fadbe3] text-slate-900 font-bold text-[10.5px]">
+              <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">SN</th>
+              <th className="px-2.5 py-1.5 text-left border-r border-b border-slate-500 whitespace-nowrap">Month</th>
+              <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">Bills</th>
+              <th className="px-2.5 py-1.5 text-right border-b border-slate-500 whitespace-nowrap">{amountHeader}</th>
+            </tr>
+          </thead>
+          <tbody className="[&_tr:last-child>td]:border-b-0">
+            <tr
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelect(`/bills?tab=${tabKey}&month=ALL`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(`/bills?tab=${tabKey}&month=ALL`);
+                }
+              }}
+              className={`cursor-pointer font-bold transition-colors ${
+                isActive && monthParam === "ALL"
+                  ? "bg-[#2e7d32] text-white"
+                  : "bg-[#dcfce7] text-[#065f46] hover:bg-[#bbf7d0]"
+              }`}
+            >
+              <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">ALL</td>
+              <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">All Months</td>
+              <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">{grandTotals.count}</td>
+              <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">{formatCurrency(getTotalAmount(grandTotals))}</td>
+            </tr>
+            <tr
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelect(`/bills?tab=${tabKey}`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(`/bills?tab=${tabKey}`);
+                }
+              }}
+              className={`cursor-pointer font-bold transition-colors ${
+                isActive && !monthParam
+                  ? "bg-[#063b2b] text-white"
+                  : "bg-[#fde8c8] text-slate-900 hover:bg-[#fcd9a8]"
+              }`}
+            >
+              <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">★</td>
+              <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">Month-wise Summary</td>
+              <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">{grandTotals.count}</td>
+              <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">{formatCurrency(getTotalAmount(grandTotals))}</td>
+            </tr>
+            {monthGroups.map((g, idx) => {
+              const isSelected = isActive && monthParam === g.monthKey;
+              const targetUrl = `/bills?tab=${tabKey}&month=${g.monthKey}`;
+              return (
+                <tr
+                  key={g.monthKey}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelect(targetUrl)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelect(targetUrl);
+                    }
+                  }}
+                  className={`cursor-pointer font-semibold transition-colors ${
+                    isSelected
+                      ? "bg-sky-700 text-white"
+                      : idx % 2 === 0
+                      ? "bg-white text-slate-900 hover:bg-[#f8ecd0]"
+                      : "bg-[#fdf5e2] text-slate-900 hover:bg-[#f8ecd0]"
+                  }`}
+                >
+                  <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums">{idx + 1}</td>
+                  <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-300 whitespace-nowrap">{g.monthLabel}</td>
+                  <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums font-bold">{g.count}</td>
+                  <td className={`px-2.5 py-1.5 text-right border-b border-slate-300 tabular-nums font-bold whitespace-nowrap ${isSelected ? "text-sky-50" : "text-[#065f46]"}`}>
+                    {formatCurrency(getAmount(g))}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const OVERDUE_SUBTAB_STAGE_MAP = {
+  "pf-esic": OVERDUE_TIME_STAGE.PF_ESIC,
+  gst: OVERDUE_TIME_STAGE.GST,
+  editing: OVERDUE_TIME_STAGE.EDITING,
+  "calling-1": OVERDUE_TIME_STAGE.CALLING_1,
+  "calling-2": OVERDUE_TIME_STAGE.CALLING_2,
+  "calling-3": OVERDUE_TIME_STAGE.CALLING_3,
+  "calling-4": OVERDUE_TIME_STAGE.CALLING_4,
+};
 
 function BillsContent() {
   const { userProfile } = useAuth();
@@ -84,7 +207,7 @@ function BillsContent() {
   const rawTab = searchParams?.get("tab") || "all";
   const activeTab = rawTab === "current-bill" ? "not-ready" : rawTab;
   const rawOverdueSub = searchParams?.get("sub") || "pending";
-  const overdueSubTab = ["pf-esic", "gst", "editing", "calling"].includes(rawOverdueSub)
+  const overdueSubTab = OVERDUE_SUBTAB_STAGE_MAP[rawOverdueSub]
     ? rawOverdueSub
     : "pending";
   const monthParam = searchParams?.get("month") || "";
@@ -111,17 +234,30 @@ function BillsContent() {
   const [savingInlineKey, setSavingInlineKey] = useState(null);
   const [receiveMenuOpen, setReceiveMenuOpen] = useState(false);
   const receiveMenuRef = useRef(null);
+  const [chequeMenuOpen, setChequeMenuOpen] = useState(false);
+  const chequeMenuRef = useRef(null);
 
   useEffect(() => {
-    if (!receiveMenuOpen) return;
+    if (!receiveMenuOpen && !chequeMenuOpen) return;
     const handleOutsideClick = (e) => {
-      if (receiveMenuRef.current && !receiveMenuRef.current.contains(e.target)) {
+      if (
+        receiveMenuOpen &&
+        receiveMenuRef.current &&
+        !receiveMenuRef.current.contains(e.target)
+      ) {
         setReceiveMenuOpen(false);
+      }
+      if (
+        chequeMenuOpen &&
+        chequeMenuRef.current &&
+        !chequeMenuRef.current.contains(e.target)
+      ) {
+        setChequeMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [receiveMenuOpen]);
+  }, [receiveMenuOpen, chequeMenuOpen]);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -203,25 +339,23 @@ function BillsContent() {
       if (activeTab === "sent") return r.status === BILL_STATUS.BILL_SENT;
       if (activeTab === "received") return r.status === BILL_STATUS.BILL_RECEIVED;
       if (activeTab === "overdue-time") {
-        if (r.status === BILL_STATUS.BILL_PENDING) return false;
         const linked = tenderMap[r.tenderId] || null;
-        const endDate = linked?.tenderEndDate || r.tenderEndDate || "";
-        const daysLeft = getDaysRemaining(endDate);
-        if (daysLeft === null || daysLeft >= 0) return false;
+        if (!getBillDateOverdueInfo(r, linked, getTodayISO())) return false;
         const stage = r.overdueTimeStage || OVERDUE_TIME_STAGE.PENDING;
-        if (overdueSubTab === "pf-esic") {
-          return stage === OVERDUE_TIME_STAGE.PF_ESIC;
-        }
-        if (overdueSubTab === "gst") {
-          return stage === OVERDUE_TIME_STAGE.GST;
-        }
-        if (overdueSubTab === "editing") {
-          return stage === OVERDUE_TIME_STAGE.EDITING;
-        }
-        if (overdueSubTab === "calling") {
-          return stage === OVERDUE_TIME_STAGE.CALLING;
+        const expectedStage = OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab];
+        if (expectedStage) {
+          return stage === expectedStage;
         }
         return !r.overdueTimeStage || stage === OVERDUE_TIME_STAGE.PENDING;
+      }
+      if (activeTab === "cheque-overdue") {
+        return Boolean(
+          getChequeReceiveOverdueInfo(
+            r,
+            tenderMap[r.tenderId] || null,
+            getTodayISO()
+          )
+        );
       }
       return false;
     });
@@ -342,7 +476,16 @@ function BillsContent() {
           !(r.location || tenderMap[r.tenderId]?.location || "").toLowerCase().includes(q) &&
           !(r.billingMonthLabel || formatMonthLabel(r.billingMonth)).toLowerCase().includes(q)
         ) {
-          return false;
+          if (activeTab === "cheque-overdue") {
+        return Boolean(
+          getChequeReceiveOverdueInfo(
+            r,
+            tenderMap[r.tenderId] || null,
+            getTodayISO()
+          )
+        );
+      }
+      return false;
         }
         return true;
       })
@@ -393,7 +536,7 @@ function BillsContent() {
     return runBatchTransition(
       (bill) => moveBillOverdueTimeStage(bill, stageKey, userProfile),
       stageKey === OVERDUE_TIME_STAGE.PENDING
-        ? `${selectedBills.length} bill(s) moved back to Over Due Time.`
+        ? `${selectedBills.length} bill(s) moved back to Bill Date Over Due.`
         : `${selectedBills.length} bill(s) sent to ${label}.`,
       `Failed to move bill(s) to ${label}.`
     );
@@ -871,40 +1014,111 @@ function BillsContent() {
     () => scopedRecords.filter((r) => r.status === BILL_STATUS.BILL_SENT),
     [scopedRecords]
   );
-  const overdueTimeList = useMemo(
+  const overdueTimeList = useMemo(() => {
+    const today = getTodayISO();
+    return scopedRecords.filter((r) =>
+      Boolean(getBillDateOverdueInfo(r, tenderMap[r.tenderId] || null, today))
+    );
+  }, [scopedRecords, tenderMap]);
+
+  const chequeOverdueList = useMemo(() => {
+    const today = getTodayISO();
+    return scopedRecords.filter((r) =>
+      Boolean(
+        getChequeReceiveOverdueInfo(r, tenderMap[r.tenderId] || null, today)
+      )
+    );
+  }, [scopedRecords, tenderMap]);
+
+  const chequeMonthGroups = useMemo(() => {
+    const byMonth = new Map();
+    chequeOverdueList.forEach((bill) => {
+      const monthKey = bill.billingMonth || "UNSPECIFIED";
+      const monthLabel =
+        bill.billingMonthLabel && !/^\d{4}-\d{2}$/.test(bill.billingMonthLabel)
+          ? bill.billingMonthLabel
+          : monthKey !== "UNSPECIFIED"
+          ? formatMonthLabel(monthKey)
+          : "Other";
+      const linked = tenderMap[bill.tenderId];
+      const { amount: oneMonthVal } = getMonthlyTenderValue(
+        linked?.tenderValue ?? bill.tenderValue,
+        linked?.tenderStartDate || bill.tenderStartDate || "",
+        linked?.tenderEndDate || bill.tenderEndDate || ""
+      );
+
+      if (!byMonth.has(monthKey)) {
+        byMonth.set(monthKey, {
+          monthKey,
+          monthLabel,
+          count: 0,
+          oneMonthValue: 0,
+          billAmount: 0,
+        });
+      }
+      const g = byMonth.get(monthKey);
+      g.count += 1;
+      g.oneMonthValue += Number(oneMonthVal || 0);
+      g.billAmount += Number(bill.billAmount || 0);
+    });
+    return Array.from(byMonth.values()).sort((a, b) =>
+      b.monthKey.localeCompare(a.monthKey)
+    );
+  }, [chequeOverdueList, tenderMap]);
+
+  const chequeGrandTotals = useMemo(
     () =>
-      scopedRecords.filter((r) => {
-        if (r.status === BILL_STATUS.BILL_PENDING) return false;
-        const linked = tenderMap[r.tenderId] || null;
-        const endDate = linked?.tenderEndDate || r.tenderEndDate || "";
-        const daysLeft = getDaysRemaining(endDate);
-        return daysLeft !== null && daysLeft < 0;
-      }),
-    [scopedRecords, tenderMap]
+      chequeMonthGroups.reduce(
+        (acc, g) => {
+          acc.count += g.count;
+          acc.oneMonthValue += g.oneMonthValue;
+          acc.billAmount += g.billAmount;
+          return acc;
+        },
+        { count: 0, oneMonthValue: 0, billAmount: 0 }
+      ),
+    [chequeMonthGroups]
   );
 
+  const visibleChequeMonthGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return chequeMonthGroups;
+    return chequeMonthGroups.filter((g) => {
+      if (g.monthLabel.toLowerCase().includes(q)) return true;
+      return chequeOverdueList.some(
+        (r) =>
+          (r.billingMonth || "UNSPECIFIED") === g.monthKey &&
+          ((r.tenderUniqueId || "").toLowerCase().includes(q) ||
+            (r.tenderNumber || "").toLowerCase().includes(q) ||
+            (r.billNumber || "").toLowerCase().includes(q) ||
+            (r.firmName || "").toLowerCase().includes(q) ||
+            (r.departmentName || "").toLowerCase().includes(q) ||
+            (r.location || "").toLowerCase().includes(q))
+      );
+    });
+  }, [chequeMonthGroups, chequeOverdueList, search]);
+
   const overdueTimeCounts = useMemo(() => {
-    let pending = 0;
-    let pfEsic = 0;
-    let gst = 0;
-    let editing = 0;
-    let calling = 0;
+    const counts = {
+      total: overdueTimeList.length,
+      pending: 0,
+      [OVERDUE_TIME_STAGE.PF_ESIC]: 0,
+      [OVERDUE_TIME_STAGE.GST]: 0,
+      [OVERDUE_TIME_STAGE.EDITING]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_1]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_2]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_3]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_4]: 0,
+    };
     overdueTimeList.forEach((r) => {
       const stage = r.overdueTimeStage || OVERDUE_TIME_STAGE.PENDING;
-      if (stage === OVERDUE_TIME_STAGE.PF_ESIC) pfEsic += 1;
-      else if (stage === OVERDUE_TIME_STAGE.GST) gst += 1;
-      else if (stage === OVERDUE_TIME_STAGE.EDITING) editing += 1;
-      else if (stage === OVERDUE_TIME_STAGE.CALLING) calling += 1;
-      else pending += 1;
+      if (counts[stage] !== undefined && stage !== OVERDUE_TIME_STAGE.PENDING) {
+        counts[stage] += 1;
+      } else {
+        counts.pending += 1;
+      }
     });
-    return {
-      total: overdueTimeList.length,
-      pending,
-      pfEsic,
-      gst,
-      editing,
-      calling,
-    };
+    return counts;
   }, [overdueTimeList]);
 
   const overdueTabColors = {
@@ -915,10 +1129,62 @@ function BillsContent() {
   };
 
   const overdueSubTabs = [
-    { key: "pf-esic", label: "1. PF / ESIC (Arti mam)", count: overdueTimeCounts.pfEsic, ...overdueTabColors },
-    { key: "gst", label: "2. GST (Arti mam)", count: overdueTimeCounts.gst, ...overdueTabColors },
-    { key: "editing", label: "3. Editing (Naveen Sir)", count: overdueTimeCounts.editing, ...overdueTabColors },
-    { key: "calling", label: "4. Calling (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir)", count: overdueTimeCounts.calling, ...overdueTabColors },
+    {
+      key: "pf-esic",
+      stageKey: OVERDUE_TIME_STAGE.PF_ESIC,
+      label: "1. PF / ESIC (Arti mam)",
+      btnClass: "bg-teal-700 hover:bg-teal-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.PF_ESIC],
+      ...overdueTabColors,
+    },
+    {
+      key: "gst",
+      stageKey: OVERDUE_TIME_STAGE.GST,
+      label: "2. GST (Arti mam)",
+      btnClass: "bg-amber-600 hover:bg-amber-700",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.GST],
+      ...overdueTabColors,
+    },
+    {
+      key: "editing",
+      stageKey: OVERDUE_TIME_STAGE.EDITING,
+      label: "3. Editing (Naveen Sir)",
+      btnClass: "bg-indigo-700 hover:bg-indigo-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.EDITING],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-1",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_1,
+      label: "Calling 1 - Ummed Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.CALLING_1],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-2",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_2,
+      label: "Calling 2 - Rakshit Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.CALLING_2],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-3",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_3,
+      label: "Calling 3 - Arti mam",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.CALLING_3],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-4",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_4,
+      label: "Calling 4 - Sharvan Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: overdueTimeCounts[OVERDUE_TIME_STAGE.CALLING_4],
+      ...overdueTabColors,
+    },
   ];
 
   const receivedMonthGroups = useMemo(() => {
@@ -1086,7 +1352,7 @@ function BillsContent() {
     },
     {
       key: "overdue-time",
-      label: "Over Due Time",
+      label: "Bill Date Over Due",
       count: overdueTimeList.length,
       showMonthlyValue: false,
       oneMonthTotal: 0,
@@ -1094,6 +1360,17 @@ function BillsContent() {
       inactiveClass: "bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200",
       activeBadgeClass: "bg-white text-rose-800",
       inactiveBadgeClass: "bg-rose-700 text-white",
+    },
+    {
+      key: "cheque-overdue",
+      label: "Cheque Receive Overdue",
+      count: chequeOverdueList.length,
+      showMonthlyValue: false,
+      oneMonthTotal: 0,
+      activeClass: "bg-purple-700 text-white border-purple-800 ring-2 ring-purple-300 shadow-sm",
+      inactiveClass: "bg-purple-100 text-purple-950 border-purple-300 hover:bg-purple-200",
+      activeBadgeClass: "bg-white text-purple-800",
+      inactiveBadgeClass: "bg-purple-700 text-white",
     },
   ];
 
@@ -1110,24 +1387,47 @@ function BillsContent() {
               ).map((t) => {
                 const isActive = activeTab === t.key;
                 const isReceivedTab = t.key === "received";
+                const isChequeOverdueTab = t.key === "cheque-overdue";
+                const hasMonthMenu = isReceivedTab || isChequeOverdueTab;
+                const menuOpen = isReceivedTab
+                  ? receiveMenuOpen
+                  : isChequeOverdueTab
+                  ? chequeMenuOpen
+                  : false;
                 return (
                   <div
                     key={t.key}
-                    ref={isReceivedTab ? receiveMenuRef : undefined}
-                    className={isReceivedTab ? "relative inline-flex items-stretch gap-1" : "contents"}
+                    ref={
+                      isReceivedTab
+                        ? receiveMenuRef
+                        : isChequeOverdueTab
+                        ? chequeMenuRef
+                        : undefined
+                    }
+                    className={hasMonthMenu ? "relative inline-flex items-stretch gap-1" : "contents"}
                   >
                     <button
                       type="button"
                       onClick={() => {
                         if (isReceivedTab) {
+                          setChequeMenuOpen(false);
                           if (!isActive) {
                             setTab(t.key);
                             setReceiveMenuOpen(true);
                           } else {
                             setReceiveMenuOpen((prev) => !prev);
                           }
+                        } else if (isChequeOverdueTab) {
+                          setReceiveMenuOpen(false);
+                          if (!isActive) {
+                            setTab(t.key);
+                            setChequeMenuOpen(true);
+                          } else {
+                            setChequeMenuOpen((prev) => !prev);
+                          }
                         } else {
                           setReceiveMenuOpen(false);
+                          setChequeMenuOpen(false);
                           setTab(t.key);
                         }
                       }}
@@ -1171,167 +1471,51 @@ function BillsContent() {
                           >
                             {t.count}
                           </span>
+                          {isChequeOverdueTab && (
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform ${
+                                chequeMenuOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          )}
                         </>
                       )}
                     </button>
 
-                    {isReceivedTab && receiveMenuOpen && (
-                      <div className="absolute left-0 top-full mt-1.5 z-30 min-w-[330px] max-w-[92vw] rounded-xl border-[1.5px] border-slate-800 bg-white shadow-xl overflow-hidden">
-                        <div className="max-h-72 overflow-y-auto">
-                          <table className="w-full border-collapse text-[11px]">
-                            <thead className="sticky top-0 z-10">
-                              <tr className="bg-[#c9f2cc] text-slate-900 font-bold text-[10px] text-center">
-                                <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">
-                                  1
-                                </th>
-                                <th className="px-2.5 py-1 border-r border-b border-slate-500 whitespace-nowrap">
-                                  2
-                                </th>
-                                <th className="px-2 py-1 border-r border-b border-slate-500 whitespace-nowrap">
-                                  3
-                                </th>
-                                <th className="px-2.5 py-1 border-b border-slate-500 whitespace-nowrap">
-                                  4
-                                </th>
-                              </tr>
-                              <tr className="bg-[#fadbe3] text-slate-900 font-bold text-[10.5px]">
-                                <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">
-                                  SN
-                                </th>
-                                <th className="px-2.5 py-1.5 text-left border-r border-b border-slate-500 whitespace-nowrap">
-                                  Month
-                                </th>
-                                <th className="px-2 py-1.5 text-center border-r border-b border-slate-500 whitespace-nowrap">
-                                  Bills
-                                </th>
-                                <th className="px-2.5 py-1.5 text-right border-b border-slate-500 whitespace-nowrap">
-                                  Received Amount
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="[&_tr:last-child>td]:border-b-0">
-                              <tr
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                  setReceiveMenuOpen(false);
-                                  setPage(1);
-                                  router.push("/bills?tab=received&month=ALL");
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    setReceiveMenuOpen(false);
-                                    setPage(1);
-                                    router.push("/bills?tab=received&month=ALL");
-                                  }
-                                }}
-                                className={`cursor-pointer font-bold transition-colors ${
-                                  isActive && monthParam === "ALL"
-                                    ? "bg-[#2e7d32] text-white"
-                                    : "bg-[#dcfce7] text-[#065f46] hover:bg-[#bbf7d0]"
-                                }`}
-                              >
-                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">
-                                  ALL
-                                </td>
-                                <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">
-                                  All Months
-                                </td>
-                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">
-                                  {receivedGrandTotals.count}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">
-                                  {formatCurrency(receivedGrandTotals.receivedAmount)}
-                                </td>
-                              </tr>
-                              <tr
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                  setReceiveMenuOpen(false);
-                                  setPage(1);
-                                  router.push("/bills?tab=received");
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    setReceiveMenuOpen(false);
-                                    setPage(1);
-                                    router.push("/bills?tab=received");
-                                  }
-                                }}
-                                className={`cursor-pointer font-bold transition-colors ${
-                                  isActive && !monthParam
-                                    ? "bg-[#063b2b] text-white"
-                                    : "bg-[#fde8c8] text-slate-900 hover:bg-[#fcd9a8]"
-                                }`}
-                              >
-                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400">
-                                  ★
-                                </td>
-                                <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-400 whitespace-nowrap">
-                                  Month-wise Summary
-                                </td>
-                                <td className="px-2 py-1.5 text-center border-r border-b border-slate-400 tabular-nums">
-                                  {receivedGrandTotals.count}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-right border-b border-slate-400 tabular-nums whitespace-nowrap">
-                                  {formatCurrency(receivedGrandTotals.receivedAmount)}
-                                </td>
-                              </tr>
-                              {receivedMonthGroups.map((g, idx) => {
-                                const isSelected = isActive && monthParam === g.monthKey;
-                                const targetUrl = `/bills?tab=received&month=${g.monthKey}`;
-                                return (
-                                  <tr
-                                    key={g.monthKey}
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                      setReceiveMenuOpen(false);
-                                      setPage(1);
-                                      router.push(targetUrl);
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
-                                        setReceiveMenuOpen(false);
-                                        setPage(1);
-                                        router.push(targetUrl);
-                                      }
-                                    }}
-                                    className={`cursor-pointer font-semibold transition-colors ${
-                                      isSelected
-                                        ? "bg-sky-700 text-white"
-                                        : idx % 2 === 0
-                                        ? "bg-white text-slate-900 hover:bg-[#f8ecd0]"
-                                        : "bg-[#fdf5e2] text-slate-900 hover:bg-[#f8ecd0]"
-                                    }`}
-                                  >
-                                    <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums">
-                                      {idx + 1}
-                                    </td>
-                                    <td className="px-2.5 py-1.5 text-left border-r border-b border-slate-300 whitespace-nowrap">
-                                      {g.monthLabel}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-center border-r border-b border-slate-300 tabular-nums font-bold">
-                                      {g.count}
-                                    </td>
-                                    <td
-                                      className={`px-2.5 py-1.5 text-right border-b border-slate-300 tabular-nums font-bold whitespace-nowrap ${
-                                        isSelected ? "text-sky-50" : "text-[#065f46]"
-                                      }`}
-                                    >
-                                      {formatCurrency(g.receivedAmount)}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
+                    {isReceivedTab && menuOpen && (
+                      <MonthWiseExcelDropdown
+                        tabKey="received"
+                        isActive={isActive}
+                        monthParam={monthParam}
+                        amountHeader="Received Amount"
+                        monthGroups={receivedMonthGroups}
+                        grandTotals={receivedGrandTotals}
+                        getAmount={(g) => g.receivedAmount}
+                        getTotalAmount={(tot) => tot.receivedAmount}
+                        onSelect={(url) => {
+                          setReceiveMenuOpen(false);
+                          setPage(1);
+                          router.push(url);
+                        }}
+                      />
+                    )}
+
+                    {isChequeOverdueTab && menuOpen && (
+                      <MonthWiseExcelDropdown
+                        tabKey="cheque-overdue"
+                        isActive={isActive}
+                        monthParam={monthParam}
+                        amountHeader="Bill Amount"
+                        monthGroups={chequeMonthGroups}
+                        grandTotals={chequeGrandTotals}
+                        getAmount={(g) => g.billAmount}
+                        getTotalAmount={(tot) => tot.billAmount}
+                        onSelect={(url) => {
+                          setChequeMenuOpen(false);
+                          setPage(1);
+                          router.push(url);
+                        }}
+                      />
                     )}
                     {activeTab !== "all" && t.key === "sent" && (
                       <div
@@ -1488,15 +1672,11 @@ function BillsContent() {
                 ? "No tenders in Bill Department Send"
                 : activeTab === "received"
                 ? "No tenders in Payment Receive"
-                : overdueSubTab === "pf-esic"
-                ? "No tenders in PF / ESIC (Arti mam)"
-                : overdueSubTab === "gst"
-                ? "No tenders in GST (Arti mam)"
-                : overdueSubTab === "editing"
-                ? "No tenders in Editing (Naveen Sir)"
-                : overdueSubTab === "calling"
-                ? "No tenders in Calling (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir)"
-                : "No Over Due Time tenders"
+                : activeTab === "cheque-overdue"
+                ? "No Cheque Receive Overdue tenders"
+                : OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]
+                ? `No tenders in ${OVERDUE_TIME_STAGE_LABELS[OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]]}`
+                : "No Bill Date Over Due tenders"
             }
             description={
               activeTab === "all"
@@ -1513,9 +1693,11 @@ function BillsContent() {
                 ? "Select tenders in Send to Supervisor and click Send to Bill Department Send."
                 : activeTab === "received"
                 ? "Select tenders in Bill Department Send and click Send to Payment Receive."
+                : activeTab === "cheque-overdue"
+                ? "Bills whose Cheque Receive Date has passed and have not yet been sent to Payment Receive appear here month-wise."
                 : overdueSubTab === "pending"
-                ? "Select tenders using checkboxes in Over Due Time and send them to PF / ESIC, GST, Editing, or Calling."
-                : "Select tenders in Over Due Time and send them here."
+                ? "Select tenders using checkboxes in Bill Date Over Due and send them to PF / ESIC, GST, Editing, or Calling boxes."
+                : "Select tenders in Bill Date Over Due and send them here."
             }
           />
         ) : activeTab === "received" && !monthParam ? (
@@ -1669,7 +1851,134 @@ function BillsContent() {
               onViewBill={(b) => setViewBill(b)}
             />
           </div>
+        ) : activeTab === "cheque-overdue" && !monthParam ? (
+          <div className="ledger-table-wrap">
+            <div className="overflow-x-auto">
+              <table className="ledger-table">
+                <thead>
+                  <tr className="ledger-num-row">
+                    <th className="w-12 text-center">S.No</th>
+                    <th>1</th>
+                    <th className="text-center">2</th>
+                    <th className="text-right">3</th>
+                    <th className="text-right">4</th>
+                    <th className="text-right">5</th>
+                  </tr>
+                  <tr className="ledger-head-row">
+                    <th className="text-center">SN</th>
+                    <th>Month</th>
+                    <th className="text-center">Overdue Bills</th>
+                    <th className="text-right">1 Month Tender Value</th>
+                    <th className="text-right">Bill Amount</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="ledger-total-row">
+                    <td className="text-center">TOTAL</td>
+                    <td>{visibleChequeMonthGroups.length} Month(s)</td>
+                    <td className="text-center whitespace-nowrap">
+                      {chequeGrandTotals.count} Bill(s)
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      {formatCurrency(chequeGrandTotals.oneMonthValue)}
+                    </td>
+                    <td className="text-right whitespace-nowrap text-purple-900">
+                      {formatCurrency(chequeGrandTotals.billAmount)}
+                    </td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPage(1);
+                          router.push("/bills?tab=cheque-overdue&month=ALL");
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-purple-700 hover:bg-purple-800 text-white text-[10.5px] font-bold cursor-pointer"
+                      >
+                        <span>View All</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </td>
+                  </tr>
+                  {visibleChequeMonthGroups.map((g, idx) => (
+                    <tr
+                      key={g.monthKey}
+                      onClick={() => {
+                        setPage(1);
+                        router.push(`/bills?tab=cheque-overdue&month=${g.monthKey}`);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <td className="text-center font-semibold text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-50 text-purple-950 border border-purple-200 text-xs font-bold">
+                          <Calendar className="h-3.5 w-3.5 text-purple-700" />
+                          {g.monthLabel}
+                        </span>
+                      </td>
+                      <td className="text-center font-bold text-purple-800 whitespace-nowrap">
+                        {g.count} Bill(s)
+                      </td>
+                      <td className="text-right whitespace-nowrap font-semibold text-slate-900">
+                        {formatCurrency(g.oneMonthValue)}
+                      </td>
+                      <td className="text-right whitespace-nowrap font-extrabold text-purple-900">
+                        {formatCurrency(g.billAmount)}
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPage(1);
+                            router.push(`/bills?tab=cheque-overdue&month=${g.monthKey}`);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                        >
+                          <span>Open Month</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         ) : (
+          <div className="space-y-2.5">
+            {activeTab === "cheque-overdue" && monthParam && (
+              <div className="bg-purple-50 border border-purple-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPage(1);
+                      router.push("/bills?tab=cheque-overdue");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-purple-300 text-purple-900 font-bold hover:bg-purple-100 cursor-pointer"
+                  >
+                    <span>← Month-wise Summary</span>
+                  </button>
+                  <span className="font-bold text-slate-900">
+                    {monthParam === "ALL"
+                      ? "All Months"
+                      : formatMonthLabel(monthParam)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-300 font-extrabold">
+                    {filtered.length} Overdue Bill(s) • Bill Amt:{" "}
+                    {formatCurrency(
+                      filtered.reduce(
+                        (sum, bill) => sum + Number(bill.billAmount || 0),
+                        0
+                      )
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
           <div className="ledger-table-wrap">
             <div className="overflow-x-auto">
               <table className="ledger-table">
@@ -1853,12 +2162,29 @@ function BillsContent() {
                         )}
                         {(() => {
                           const bd = linkedTender?.tenderDate || b.tenderDate || "";
-                          const brd = linkedTender?.billReceiveDate || b.billReceiveDate || "";
+                          const brd =
+                            linkedTender?.billReceiveDate ||
+                            b.billReceiveDate ||
+                            "10-15";
                           if (!bd && !brd) return null;
-                          const info = bd
-                            ? evaluateBillDateStatus(b.billingMonth, bd, getTodayISO())
-                            : null;
-                          const isFinished = isBillCompletedForDateRule(b);
+                          const today = getTodayISO();
+                          const deptPendingOverdue = getBillDateOverdueInfo(
+                            b,
+                            linkedTender,
+                            today
+                          );
+                          const info =
+                            deptPendingOverdue ||
+                            (bd
+                              ? evaluateBillDateStatus(b.billingMonth, bd, today)
+                              : null);
+                          const chequeOverdueInfo = getChequeReceiveOverdueInfo(
+                            b,
+                            linkedTender,
+                            today
+                          );
+                          const isFinished =
+                            !deptPendingOverdue && isBillCompletedForDateRule(b);
                           return (
                             <div className="mt-1 space-y-0.5">
                               {bd && (
@@ -1866,14 +2192,24 @@ function BillsContent() {
                                   Bill Send: {bd}
                                 </div>
                               )}
-                              {brd && (
-                                <div className="text-[10px] font-semibold text-purple-700">
-                                  Cheque Receive: {brd}
-                                </div>
-                              )}
+                              <div className="text-[10px] font-semibold text-purple-700">
+                                Cheque Receive Date:{" "}
+                                {brd ? (
+                                  brd
+                                ) : (
+                                  <span className="inline-flex px-1 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9.5px] font-bold leading-none">
+                                    Due
+                                  </span>
+                                )}
+                              </div>
                               {info?.isOverdue && !isFinished && (
                                 <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
                                   Over Bill Date ({info.daysOverdue}d)
+                                </span>
+                              )}
+                              {chequeOverdueInfo && (
+                                <span className="inline-flex px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300 text-[10px] font-bold">
+                                  Cheque Overdue ({chequeOverdueInfo.daysOverdue}d)
                                 </span>
                               )}
                             </div>
@@ -1978,76 +2314,38 @@ function BillsContent() {
               }}
             />
           </div>
+          </div>
         )}
 
         {/* Step-by-step Billing Action Card */}
         {activeTab === "overdue-time" && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
-            {overdueSubTab !== "pf-esic" && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.PF_ESIC)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO PF / ESIC (Arti mam){" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-            {overdueSubTab !== "gst" && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.GST)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO GST (Arti mam){" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-            {overdueSubTab !== "editing" && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.EDITING)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO EDITING (Naveen Sir){" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-            {overdueSubTab !== "calling" && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.CALLING)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO CALLING (Ummed Sir, Arti mam, Rakshit Sir, Sharvan Sir){" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
+            {overdueSubTabs
+              .filter((sub) => sub.key !== overdueSubTab)
+              .map((sub) => (
+                <button
+                  key={sub.key}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleMoveOverdueStage(sub.stageKey)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 ${sub.btnClass} text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer`}
+                >
+                  <span>
+                    SEND TO {sub.label}{" "}
+                    {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ))}
             {overdueSubTab !== "pending" && (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleMoveOverdueStage(OVERDUE_TIME_STAGE.PENDING)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <span>
-                  MOVE TO OVER DUE TIME{" "}
+                  MOVE TO BILL DATE OVER DUE{" "}
                   {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
                 </span>
                 <ArrowRight className="h-4 w-4" />
@@ -2056,7 +2354,9 @@ function BillsContent() {
           </div>
         )}
 
-        {activeTab !== "received" && activeTab !== "overdue-time" && (
+        {activeTab !== "received" &&
+          activeTab !== "overdue-time" &&
+          !(activeTab === "cheque-overdue" && !monthParam) && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
             {activeTab === "all" && (
               <button
@@ -2133,7 +2433,7 @@ function BillsContent() {
               </button>
             )}
 
-            {activeTab === "sent" && (
+            {(activeTab === "sent" || activeTab === "cheque-overdue") && (
               <button
                 type="button"
                 disabled={submitting}

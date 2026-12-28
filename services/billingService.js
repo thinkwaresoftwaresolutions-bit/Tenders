@@ -150,7 +150,7 @@ export async function moveTenderToBilling(
     location: tender.location || "",
     tenderValue: Number(tender.tenderValue || 0),
     tenderDate: tender.tenderDate || "",
-    billReceiveDate: tender.billReceiveDate || "",
+    billReceiveDate: tender.billReceiveDate || "10-15",
     tenderStartDate: tender.tenderStartDate || "",
     tenderEndDate: tender.tenderEndDate || "",
     billingMonth,

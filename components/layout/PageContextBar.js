@@ -19,8 +19,12 @@ import {
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToEmdRecords } from "@/services/emdService";
 import { recordMatchesPartner } from "@/services/partnerService";
-import { formatMonthLabel, getCurrentMonthKey, getDaysRemaining, getTodayISO } from "@/utils/formatters";
-import { getOverBillDateEntries } from "@/utils/billDateUtils";
+import { formatMonthLabel, getCurrentMonthKey, getTodayISO } from "@/utils/formatters";
+import {
+  getBillDateOverdueInfo,
+  getChequeReceiveOverdueInfo,
+  getOverBillDateEntries,
+} from "@/utils/billDateUtils";
 
 const CONTEXT_STORAGE_KEY = "tf_selected_hub_context";
 const HUB_EVENT = "tf_hub_context_change";
@@ -112,7 +116,8 @@ function getActiveSection(pathname, tab = "") {
       tab === "supervisor" ||
       tab === "sent" ||
       tab === "received" ||
-      tab === "overdue-time"
+      tab === "overdue-time" ||
+      tab === "cheque-overdue"
     ) {
       return "bill-not-ready";
     }
@@ -170,7 +175,8 @@ function getPageTitle(pathname, tab) {
       tab === "supervisor" ||
       tab === "sent" ||
       tab === "received" ||
-      tab === "overdue-time"
+      tab === "overdue-time" ||
+      tab === "cheque-overdue"
     ) {
       return "MAKE CURRENT BILL";
     }
@@ -285,13 +291,26 @@ export function PageContextBar() {
   }, [tenders]);
 
   const isOverdueTimeBill = useMemo(
-    () => (bill) => {
-      if (bill.status === BILL_STATUS.BILL_PENDING) return false;
-      const endDate =
-        tenderById[bill.tenderId]?.tenderEndDate || bill.tenderEndDate || "";
-      const daysLeft = getDaysRemaining(endDate);
-      return daysLeft !== null && daysLeft < 0;
-    },
+    () => (bill) =>
+      Boolean(
+        getBillDateOverdueInfo(
+          bill,
+          tenderById[bill.tenderId] || null,
+          getTodayISO()
+        )
+      ),
+    [tenderById]
+  );
+
+  const isChequeOverdueBill = useMemo(
+    () => (bill) =>
+      Boolean(
+        getChequeReceiveOverdueInfo(
+          bill,
+          tenderById[bill.tenderId] || null,
+          getTodayISO()
+        )
+      ),
     [tenderById]
   );
 
@@ -433,8 +452,13 @@ export function PageContextBar() {
       },
       {
         section: "bill-not-ready",
-        label: `OVER DUE TIME (${scopedBills.filter(isOverdueTimeBill).length})`,
+        label: `BILL DATE OVER DUE (${scopedBills.filter(isOverdueTimeBill).length})`,
         href: "/bills?tab=overdue-time",
+      },
+      {
+        section: "bill-not-ready",
+        label: `CHEQUE RECEIVE OVERDUE (${scopedBills.filter(isChequeOverdueBill).length})`,
+        href: "/bills?tab=cheque-overdue",
       },
       {
         section: "over-bill-date",
@@ -514,7 +538,7 @@ export function PageContextBar() {
       items.push({ section: "admin", label: "SETTINGS", href: "/settings" });
     }
     return items;
-  }, [tenders, bills, emds, hubContext, canViewReports, isAdmin, isOverdueTimeBill]);
+  }, [tenders, bills, emds, hubContext, canViewReports, isAdmin, isOverdueTimeBill, isChequeOverdueBill]);
 
   const activeSection = getActiveSection(pathname, tab);
 
@@ -539,11 +563,22 @@ export function PageContextBar() {
       if (effectiveTab === "overdue-time") {
         if (!isOverdueTimeBill(b)) return false;
         const stage = b.overdueTimeStage || "PENDING";
-        if (subParam === "pf-esic") return stage === "PF_ESIC";
-        if (subParam === "gst") return stage === "GST";
-        if (subParam === "editing") return stage === "EDITING";
-        if (subParam === "calling") return stage === "CALLING";
+        const subStageMap = {
+          "pf-esic": "PF_ESIC",
+          gst: "GST",
+          editing: "EDITING",
+          "calling-1": "CALLING_1",
+          "calling-2": "CALLING_2",
+          "calling-3": "CALLING_3",
+          "calling-4": "CALLING_4",
+        };
+        if (subParam && subStageMap[subParam]) {
+          return stage === subStageMap[subParam];
+        }
         return !b.overdueTimeStage || stage === "PENDING";
+      }
+      if (effectiveTab === "cheque-overdue") {
+        return isChequeOverdueBill(b);
       }
       return false;
     });
@@ -559,7 +594,7 @@ export function PageContextBar() {
         label: `${formatMonthLabel(key)} (${count})`,
       }));
     return { total: stageBills.length, options };
-  }, [activeSection, tab, subParam, bills, hubContext, isOverdueTimeBill]);
+  }, [activeSection, tab, subParam, bills, hubContext, isOverdueTimeBill, isChequeOverdueBill]);
 
   const labourRecordMonthParticulars = useMemo(() => {
     const sentBills = bills.filter(
