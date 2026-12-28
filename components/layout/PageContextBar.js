@@ -578,7 +578,18 @@ export function PageContextBar() {
         return !b.overdueTimeStage || stage === "PENDING";
       }
       if (effectiveTab === "cheque-overdue") {
-        return isChequeOverdueBill(b);
+        if (!isChequeOverdueBill(b)) return false;
+        const stage = b.chequeOverdueStage || "PENDING";
+        const chequeSubMap = {
+          "calling-1": "CALLING_1",
+          "calling-2": "CALLING_2",
+          "calling-3": "CALLING_3",
+          "calling-4": "CALLING_4",
+        };
+        if (subParam && chequeSubMap[subParam]) {
+          return stage === chequeSubMap[subParam];
+        }
+        return !b.chequeOverdueStage || !Object.values(chequeSubMap).includes(stage);
       }
       return false;
     });

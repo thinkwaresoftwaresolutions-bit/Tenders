@@ -53,6 +53,7 @@ import {
   recordBillPayment,
   updateBillAmount,
   moveBillOverdueTimeStage,
+  moveBillChequeOverdueStage,
 } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
 import {
@@ -197,6 +198,13 @@ const OVERDUE_SUBTAB_STAGE_MAP = {
   "calling-4": OVERDUE_TIME_STAGE.CALLING_4,
 };
 
+const CHEQUE_SUBTAB_STAGE_MAP = {
+  "calling-1": OVERDUE_TIME_STAGE.CALLING_1,
+  "calling-2": OVERDUE_TIME_STAGE.CALLING_2,
+  "calling-3": OVERDUE_TIME_STAGE.CALLING_3,
+  "calling-4": OVERDUE_TIME_STAGE.CALLING_4,
+};
+
 function BillsContent() {
   const { userProfile } = useAuth();
   const toast = useToast();
@@ -208,6 +216,9 @@ function BillsContent() {
   const activeTab = rawTab === "current-bill" ? "not-ready" : rawTab;
   const rawOverdueSub = searchParams?.get("sub") || "pending";
   const overdueSubTab = OVERDUE_SUBTAB_STAGE_MAP[rawOverdueSub]
+    ? rawOverdueSub
+    : "pending";
+  const chequeSubTab = CHEQUE_SUBTAB_STAGE_MAP[rawOverdueSub]
     ? rawOverdueSub
     : "pending";
   const monthParam = searchParams?.get("month") || "";
@@ -349,17 +360,28 @@ function BillsContent() {
         return !r.overdueTimeStage || stage === OVERDUE_TIME_STAGE.PENDING;
       }
       if (activeTab === "cheque-overdue") {
-        return Boolean(
-          getChequeReceiveOverdueInfo(
+        if (
+          !getChequeReceiveOverdueInfo(
             r,
             tenderMap[r.tenderId] || null,
             getTodayISO()
           )
+        ) {
+          return false;
+        }
+        const stage = r.chequeOverdueStage || OVERDUE_TIME_STAGE.PENDING;
+        const expectedStage = CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab];
+        if (expectedStage) {
+          return stage === expectedStage;
+        }
+        return (
+          !r.chequeOverdueStage ||
+          !Object.values(CHEQUE_SUBTAB_STAGE_MAP).includes(stage)
         );
       }
       return false;
     });
-  }, [scopedRecords, activeTab, overdueSubTab, tenderMap]);
+  }, [scopedRecords, activeTab, overdueSubTab, chequeSubTab, tenderMap]);
 
   const effectiveReport26Month = useMemo(() => {
     if (monthParam === "ALL") return "";
@@ -476,16 +498,7 @@ function BillsContent() {
           !(r.location || tenderMap[r.tenderId]?.location || "").toLowerCase().includes(q) &&
           !(r.billingMonthLabel || formatMonthLabel(r.billingMonth)).toLowerCase().includes(q)
         ) {
-          if (activeTab === "cheque-overdue") {
-        return Boolean(
-          getChequeReceiveOverdueInfo(
-            r,
-            tenderMap[r.tenderId] || null,
-            getTodayISO()
-          )
-        );
-      }
-      return false;
+          return false;
         }
         return true;
       })
@@ -537,6 +550,27 @@ function BillsContent() {
       (bill) => moveBillOverdueTimeStage(bill, stageKey, userProfile),
       stageKey === OVERDUE_TIME_STAGE.PENDING
         ? `${selectedBills.length} bill(s) moved back to Bill Date Over Due.`
+        : `${selectedBills.length} bill(s) sent to ${label}.`,
+      `Failed to move bill(s) to ${label}.`
+    );
+  };
+
+  const setChequeSubTab = (subKey) => {
+    setPage(1);
+    setSelectedIds([]);
+    const params = new URLSearchParams();
+    params.set("tab", "cheque-overdue");
+    if (subKey !== "pending") params.set("sub", subKey);
+    if (monthParam) params.set("month", monthParam);
+    router.push(`/bills?${params.toString()}`);
+  };
+
+  const handleMoveChequeOverdueStage = (stageKey) => {
+    const label = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
+    return runBatchTransition(
+      (bill) => moveBillChequeOverdueStage(bill, stageKey, userProfile),
+      stageKey === OVERDUE_TIME_STAGE.PENDING
+        ? `${selectedBills.length} bill(s) moved back to Cheque Receive Overdue.`
         : `${selectedBills.length} bill(s) sent to ${label}.`,
       `Failed to move bill(s) to ${label}.`
     );
@@ -1030,9 +1064,41 @@ function BillsContent() {
     );
   }, [scopedRecords, tenderMap]);
 
+  const pendingChequeOverdueList = useMemo(
+    () =>
+      chequeOverdueList.filter((r) => {
+        const stage = r.chequeOverdueStage || OVERDUE_TIME_STAGE.PENDING;
+        return (
+          !r.chequeOverdueStage ||
+          !Object.values(CHEQUE_SUBTAB_STAGE_MAP).includes(stage)
+        );
+      }),
+    [chequeOverdueList]
+  );
+
+  const chequeOverdueCounts = useMemo(() => {
+    const counts = {
+      total: chequeOverdueList.length,
+      pending: 0,
+      [OVERDUE_TIME_STAGE.CALLING_1]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_2]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_3]: 0,
+      [OVERDUE_TIME_STAGE.CALLING_4]: 0,
+    };
+    chequeOverdueList.forEach((r) => {
+      const stage = r.chequeOverdueStage || OVERDUE_TIME_STAGE.PENDING;
+      if (counts[stage] !== undefined && stage !== OVERDUE_TIME_STAGE.PENDING) {
+        counts[stage] += 1;
+      } else {
+        counts.pending += 1;
+      }
+    });
+    return counts;
+  }, [chequeOverdueList]);
+
   const chequeMonthGroups = useMemo(() => {
     const byMonth = new Map();
-    chequeOverdueList.forEach((bill) => {
+    pendingChequeOverdueList.forEach((bill) => {
       const monthKey = bill.billingMonth || "UNSPECIFIED";
       const monthLabel =
         bill.billingMonthLabel && !/^\d{4}-\d{2}$/.test(bill.billingMonthLabel)
@@ -1064,7 +1130,7 @@ function BillsContent() {
     return Array.from(byMonth.values()).sort((a, b) =>
       b.monthKey.localeCompare(a.monthKey)
     );
-  }, [chequeOverdueList, tenderMap]);
+  }, [pendingChequeOverdueList, tenderMap]);
 
   const chequeGrandTotals = useMemo(
     () =>
@@ -1085,7 +1151,7 @@ function BillsContent() {
     if (!q) return chequeMonthGroups;
     return chequeMonthGroups.filter((g) => {
       if (g.monthLabel.toLowerCase().includes(q)) return true;
-      return chequeOverdueList.some(
+      return pendingChequeOverdueList.some(
         (r) =>
           (r.billingMonth || "UNSPECIFIED") === g.monthKey &&
           ((r.tenderUniqueId || "").toLowerCase().includes(q) ||
@@ -1096,7 +1162,7 @@ function BillsContent() {
             (r.location || "").toLowerCase().includes(q))
       );
     });
-  }, [chequeMonthGroups, chequeOverdueList, search]);
+  }, [chequeMonthGroups, pendingChequeOverdueList, search]);
 
   const overdueTimeCounts = useMemo(() => {
     const counts = {
@@ -1183,6 +1249,41 @@ function BillsContent() {
       label: "Calling 4 - Sharvan Sir",
       btnClass: "bg-purple-700 hover:bg-purple-800",
       count: overdueTimeCounts[OVERDUE_TIME_STAGE.CALLING_4],
+      ...overdueTabColors,
+    },
+  ];
+
+  const chequeSubTabs = [
+    {
+      key: "calling-1",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_1,
+      label: "Calling 1 - Ummed Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: chequeOverdueCounts[OVERDUE_TIME_STAGE.CALLING_1],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-2",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_2,
+      label: "Calling 2 - Rakshit Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: chequeOverdueCounts[OVERDUE_TIME_STAGE.CALLING_2],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-3",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_3,
+      label: "Calling 3 - Arti mam",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: chequeOverdueCounts[OVERDUE_TIME_STAGE.CALLING_3],
+      ...overdueTabColors,
+    },
+    {
+      key: "calling-4",
+      stageKey: OVERDUE_TIME_STAGE.CALLING_4,
+      label: "Calling 4 - Sharvan Sir",
+      btnClass: "bg-purple-700 hover:bg-purple-800",
+      count: chequeOverdueCounts[OVERDUE_TIME_STAGE.CALLING_4],
       ...overdueTabColors,
     },
   ];
@@ -1579,6 +1680,33 @@ function BillsContent() {
               </div>
             )}
 
+            {activeTab === "cheque-overdue" && (
+              <div className="flex flex-nowrap items-center gap-1 pt-2 border-t border-slate-200 overflow-x-auto w-full">
+                {chequeSubTabs.map((sub) => {
+                  const isActive = chequeSubTab === sub.key;
+                  return (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      onClick={() => setChequeSubTab(sub.key)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                        isActive ? sub.activeClass : sub.inactiveClass
+                      }`}
+                    >
+                      <span>{sub.label}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none tabular-nums ${
+                          isActive ? sub.badgeActive : sub.badgeInactive
+                        }`}
+                      >
+                        {sub.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {activeTab === "all" && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-semibold">
@@ -1673,7 +1801,9 @@ function BillsContent() {
                 : activeTab === "received"
                 ? "No tenders in Payment Receive"
                 : activeTab === "cheque-overdue"
-                ? "No Cheque Receive Overdue tenders"
+                ? CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]
+                  ? `No tenders in ${OVERDUE_TIME_STAGE_LABELS[CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]]}`
+                  : "No Cheque Receive Overdue tenders"
                 : OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]
                 ? `No tenders in ${OVERDUE_TIME_STAGE_LABELS[OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]]}`
                 : "No Bill Date Over Due tenders"
@@ -1694,7 +1824,9 @@ function BillsContent() {
                 : activeTab === "received"
                 ? "Select tenders in Bill Department Send and click Send to Payment Receive."
                 : activeTab === "cheque-overdue"
-                ? "Bills whose Cheque Receive Date has passed and have not yet been sent to Payment Receive appear here month-wise."
+                ? chequeSubTab === "pending"
+                  ? "Bills not yet sent to Bill Department Send whose Cheque Receive Date has passed appear here."
+                  : "Select tenders in Cheque Receive Overdue and send them here."
                 : overdueSubTab === "pending"
                 ? "Select tenders using checkboxes in Bill Date Over Due and send them to PF / ESIC, GST, Editing, or Calling boxes."
                 : "Select tenders in Bill Date Over Due and send them here."
@@ -1851,7 +1983,9 @@ function BillsContent() {
               onViewBill={(b) => setViewBill(b)}
             />
           </div>
-        ) : activeTab === "cheque-overdue" && !monthParam ? (
+        ) : activeTab === "cheque-overdue" &&
+          chequeSubTab === "pending" &&
+          !monthParam ? (
           <div className="ledger-table-wrap">
             <div className="overflow-x-auto">
               <table className="ledger-table">
@@ -1949,13 +2083,15 @@ function BillsContent() {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {activeTab === "cheque-overdue" && monthParam && (
+            {activeTab === "cheque-overdue" &&
+              (monthParam || chequeSubTab !== "pending") && (
               <div className="bg-purple-50 border border-purple-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setPage(1);
+                      setSelectedIds([]);
                       router.push("/bills?tab=cheque-overdue");
                     }}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-purple-300 text-purple-900 font-bold hover:bg-purple-100 cursor-pointer"
@@ -1963,7 +2099,13 @@ function BillsContent() {
                     <span>← Month-wise Summary</span>
                   </button>
                   <span className="font-bold text-slate-900">
-                    {monthParam === "ALL"
+                    {CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]
+                      ? `${OVERDUE_TIME_STAGE_LABELS[CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]]}${
+                          monthParam && monthParam !== "ALL"
+                            ? ` • ${formatMonthLabel(monthParam)}`
+                            : ""
+                        }`
+                      : monthParam === "ALL"
                       ? "All Months"
                       : formatMonthLabel(monthParam)}
                   </span>
@@ -2242,6 +2384,14 @@ function BillsContent() {
                                   b.overdueTimeStage}
                               </span>
                             )}
+                          {activeTab === "cheque-overdue" &&
+                            b.chequeOverdueStage &&
+                            b.chequeOverdueStage !== OVERDUE_TIME_STAGE.PENDING && (
+                              <span className="inline-flex px-1.5 py-0.5 rounded bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-bold whitespace-nowrap">
+                                {OVERDUE_TIME_STAGE_LABELS[b.chequeOverdueStage] ||
+                                  b.chequeOverdueStage}
+                              </span>
+                            )}
                           {b.billNumber && (
                             <span className="inline-flex px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold whitespace-nowrap">
                               Bill No: {b.billNumber}
@@ -2358,7 +2508,11 @@ function BillsContent() {
 
         {activeTab !== "received" &&
           activeTab !== "overdue-time" &&
-          !(activeTab === "cheque-overdue" && !monthParam) && (
+          !(
+            activeTab === "cheque-overdue" &&
+            chequeSubTab === "pending" &&
+            !monthParam
+          ) && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
             {activeTab === "all" && (
               <button
@@ -2436,18 +2590,56 @@ function BillsContent() {
             )}
 
             {(activeTab === "sent" || activeTab === "cheque-overdue") && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleDirectReceiveSelected}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
-              >
-                <span>
-                  SEND TO PAYMENT RECEIVE{" "}
-                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+              <>
+                {activeTab === "cheque-overdue" &&
+                  chequeSubTabs
+                    .filter((sub) => sub.key !== chequeSubTab)
+                    .map((sub) => (
+                      <button
+                        key={sub.key}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleMoveChequeOverdueStage(sub.stageKey)}
+                        className={`inline-flex items-center gap-2 px-4 py-2 ${sub.btnClass} text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer`}
+                      >
+                        <span>
+                          SEND TO {sub.label}{" "}
+                          {selectedBills.length > 0
+                            ? `(${selectedBills.length})`
+                            : ""}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    ))}
+                {activeTab === "cheque-overdue" && chequeSubTab !== "pending" && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() =>
+                      handleMoveChequeOverdueStage(OVERDUE_TIME_STAGE.PENDING)
+                    }
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <span>
+                      MOVE TO CHEQUE RECEIVE OVERDUE{" "}
+                      {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleDirectReceiveSelected}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#2e7d32] hover:bg-[#236127] text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50"
+                >
+                  <span>
+                    SEND TO PAYMENT RECEIVE{" "}
+                    {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </>
             )}
           </div>
         )}

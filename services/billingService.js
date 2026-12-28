@@ -801,18 +801,29 @@ export async function moveBillToOverdue(
   });
 }
 
-export async function moveBillOverdueTimeStage(bill, stageKey, user) {
+async function updateBillStageAssignment(
+  bill,
+  {
+    fieldPrefix,
+    stageKey,
+    allowedStages,
+    pendingActionLabel,
+    pendingRemark,
+    actionTitlePrefix,
+    user,
+  }
+) {
   if (!bill?.id) throw new Error("Invalid billing record.");
-  if (!Object.values(OVERDUE_TIME_STAGE).includes(stageKey)) {
-    throw new Error("Invalid Over Due Time menu selection.");
+  if (!allowedStages.includes(stageKey)) {
+    throw new Error("Invalid stage selection.");
   }
   const today = getTodayISO();
   const isReset = stageKey === OVERDUE_TIME_STAGE.PENDING;
   const stageLabel = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
 
   await applyBillDocUpdate(bill.id, {
-    overdueTimeStage: isReset ? "" : stageKey,
-    overdueTimeStageDate: isReset ? "" : today,
+    [`${fieldPrefix}Stage`]: isReset ? "" : stageKey,
+    [`${fieldPrefix}StageDate`]: isReset ? "" : today,
   });
 
   await logActivity({
@@ -822,15 +833,43 @@ export async function moveBillOverdueTimeStage(bill, stageKey, user) {
     previousStatus: bill.status,
     newStatus: bill.status,
     actionName: isReset
-      ? `Moved back to Over Due Time (${bill.billingMonthLabel || ""})`
-      : `Over Due Time → ${stageLabel} (${bill.billingMonthLabel || ""})`,
+      ? `${pendingActionLabel} (${bill.billingMonthLabel || ""})`
+      : `${actionTitlePrefix} → ${stageLabel} (${bill.billingMonthLabel || ""})`,
     actionDate: today,
     performedBy: user?.uid || "",
     performedByName: user?.name || user?.email || "User",
-    remarks: isReset
-      ? "Returned to Over Due Time pending list"
-      : `Assigned to ${stageLabel}`,
+    remarks: isReset ? pendingRemark : `Assigned to ${stageLabel}`,
     entityType: "BILL",
     entityId: bill.id,
+  });
+}
+
+export async function moveBillOverdueTimeStage(bill, stageKey, user) {
+  return updateBillStageAssignment(bill, {
+    fieldPrefix: "overdueTime",
+    stageKey,
+    allowedStages: Object.values(OVERDUE_TIME_STAGE),
+    pendingActionLabel: "Moved back to Over Due Time",
+    pendingRemark: "Returned to Over Due Time pending list",
+    actionTitlePrefix: "Over Due Time",
+    user,
+  });
+}
+
+export async function moveBillChequeOverdueStage(bill, stageKey, user) {
+  return updateBillStageAssignment(bill, {
+    fieldPrefix: "chequeOverdue",
+    stageKey,
+    allowedStages: [
+      OVERDUE_TIME_STAGE.PENDING,
+      OVERDUE_TIME_STAGE.CALLING_1,
+      OVERDUE_TIME_STAGE.CALLING_2,
+      OVERDUE_TIME_STAGE.CALLING_3,
+      OVERDUE_TIME_STAGE.CALLING_4,
+    ],
+    pendingActionLabel: "Moved back to Cheque Receive Overdue",
+    pendingRemark: "Returned to Cheque Receive Overdue pending list",
+    actionTitlePrefix: "Cheque Receive Overdue",
+    user,
   });
 }
