@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
   Landmark,
@@ -10,9 +11,11 @@ import {
   BookOpen,
   Pencil,
   Trash2,
+  Scale,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { useHubContext } from "@/components/layout/PageContextBar";
+import { BankBalanceSheet } from "@/components/bank/BankBalanceSheet";
 import { Modal } from "@/components/common/Modal";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -55,6 +58,10 @@ const INITIAL_ACCOUNT_FORM = {
 function BankContent() {
   const { userProfile } = useAuth();
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const activeTab =
+    searchParams?.get("tab") === "balance-sheet" ? "balance-sheet" : "bank";
   const hubContext = useHubContext();
   const { firms } = useMasters({ activeOnly: true });
 
@@ -490,6 +497,42 @@ function BankContent() {
   return (
     <DashboardShell>
       <div className="space-y-4">
+        {/* Module Sub-View Switcher (1. Bank / 2. Balance Sheet) */}
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-xs flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => router.push("/bank")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+              activeTab === "bank"
+                ? "bg-[#063b2b] text-white border-[#063b2b] shadow-xs"
+                : "bg-slate-50 text-slate-800 border-slate-300 hover:bg-slate-100"
+            }`}
+          >
+            <Landmark className="h-3.5 w-3.5" />
+            <span>1. Bank Details &amp; Ledger</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push("/bank?tab=balance-sheet")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+              activeTab === "balance-sheet"
+                ? "bg-[#0b6e4f] text-white border-[#063b2b] shadow-xs"
+                : "bg-emerald-50 text-[#065f46] border-emerald-300 hover:bg-emerald-100"
+            }`}
+          >
+            <Scale className="h-3.5 w-3.5" />
+            <span>2. Balance Sheet (Tally &amp; Match)</span>
+          </button>
+        </div>
+
+        {activeTab === "balance-sheet" ? (
+          <BankBalanceSheet
+            accounts={enrichedAccounts}
+            userProfile={userProfile}
+            hubContext={hubContext}
+          />
+        ) : (
+          <>
         {/* Top Action Bar */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
@@ -701,6 +744,8 @@ function BankContent() {
               />
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
 

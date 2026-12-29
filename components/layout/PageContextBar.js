@@ -198,7 +198,10 @@ function getPageTitle(pathname, tab) {
   if (pathname.startsWith("/labour-attendance")) {
     return "1. LABOUR ATTENDENCE";
   }
-  if (pathname.startsWith("/bank")) return "1. BANK";
+  if (pathname.startsWith("/bank")) {
+    if (tab === "balance-sheet") return "2. BALANCE SHEET";
+    return "1. BANK";
+  }
   if (pathname.startsWith("/labour-records/work")) {
     if (tab === "due") return "2. DUE LABOUR DATA";
     if (tab === "current") return "3. CURRENT LABOUR DATA";
@@ -507,6 +510,11 @@ export function PageContextBar() {
         section: "bank",
         label: "BANK",
         href: "/bank",
+      },
+      {
+        section: "bank",
+        label: "BALANCE SHEET",
+        href: "/bank?tab=balance-sheet",
       },
       {
         section: "tender-not-award",

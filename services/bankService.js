@@ -284,6 +284,15 @@ export async function addBankLedgerEntry(account, entry, user) {
     paymentReceived: Number(paymentReceived.toFixed(2)),
     paymentReceivedRemark,
     verifyStatus,
+    ...(entry?.linkedSoftwareKey
+      ? {
+          linkedSoftwareKey: String(entry.linkedSoftwareKey),
+          linkedSoftwareLabel: String(entry.linkedSoftwareLabel || ""),
+          linkedSoftwareAmount: Number(entry.linkedSoftwareAmount || 0),
+          linkedSoftwareKind: String(entry.linkedSoftwareKind || ""),
+          linkedSoftwareDate: String(entry.linkedSoftwareDate || ""),
+        }
+      : {}),
     createdByName: user?.name || user?.email || "User",
     createdAt: new Date().toISOString(),
   };
@@ -388,4 +397,31 @@ export async function deleteBankLedgerEntry(account, entryId, user) {
   });
 
   return nextEntries;
+}
+
+export async function linkBankLedgerSoftwareEntry(
+  account,
+  entryId,
+  softwareItem,
+  user
+) {
+  if (!account?.id || !entryId) throw new Error("Invalid ledger entry.");
+  const partialUpdates = softwareItem
+    ? {
+        linkedSoftwareKey: String(softwareItem.key || ""),
+        linkedSoftwareLabel: String(softwareItem.label || ""),
+        linkedSoftwareAmount: Number(softwareItem.amount || 0),
+        linkedSoftwareKind: String(softwareItem.kind || ""),
+        linkedSoftwareDate: String(softwareItem.date || ""),
+        verifyStatus: "Verify",
+      }
+    : {
+        linkedSoftwareKey: "",
+        linkedSoftwareLabel: "",
+        linkedSoftwareAmount: 0,
+        linkedSoftwareKind: "",
+        linkedSoftwareDate: "",
+      };
+
+  return updateBankLedgerEntry(account, entryId, partialUpdates, user);
 }
