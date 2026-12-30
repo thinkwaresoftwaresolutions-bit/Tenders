@@ -873,3 +873,98 @@ export async function moveBillChequeOverdueStage(bill, stageKey, user) {
     user,
   });
 }
+
+function summarizeLatestCallingRemark(list) {
+  if (!Array.isArray(list) || list.length === 0) {
+    return {
+      latestCallingRemark: "",
+      latestCallingDate: "",
+      latestCallingBy: "",
+    };
+  }
+  const latest = list[list.length - 1];
+  return {
+    latestCallingRemark: String(latest.remark || ""),
+    latestCallingDate: String(latest.date || ""),
+    latestCallingBy: String(latest.personName || latest.createdByName || ""),
+  };
+}
+
+export async function addBillCallingRemark(
+  bill,
+  { date, personName, stageLabel, remark } = {},
+  user
+) {
+  if (!bill?.id) throw new Error("Invalid billing record.");
+  const cleanRemark = String(remark || "").trim();
+  if (!cleanRemark) {
+    throw new Error("Kya baat hui (Remark) likhna zaroori hai.");
+  }
+  const finalDate = String(date || "").trim() || getTodayISO();
+  const cleanPerson =
+    String(personName || "").trim() || user?.name || user?.email || "Staff";
+  const cleanStage = String(stageLabel || "").trim();
+
+  const existing = Array.isArray(bill.callingRemarks) ? bill.callingRemarks : [];
+  const nextItem = {
+    id: `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    date: finalDate,
+    personName: cleanPerson,
+    stageLabel: cleanStage,
+    remark: cleanRemark,
+    createdBy: user?.uid || "",
+    createdByName: user?.name || user?.email || "User",
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextList = [...existing, nextItem];
+  await applyBillDocUpdate(bill.id, {
+    callingRemarks: nextList,
+    ...summarizeLatestCallingRemark(nextList),
+  });
+
+  await logActivity({
+    tenderId: bill.tenderId,
+    tenderUniqueId: bill.tenderUniqueId,
+    tenderNumber: bill.tenderNumber,
+    previousStatus: bill.status,
+    newStatus: bill.status,
+    actionName: `Calling Remark Added (${cleanPerson})`,
+    actionDate: finalDate,
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: `${bill.billingMonthLabel || ""} — ${cleanRemark}`,
+    entityType: "BILL",
+    entityId: bill.id,
+  });
+
+  return nextList;
+}
+
+export async function deleteBillCallingRemark(bill, remarkId, user) {
+  if (!bill?.id || !remarkId) throw new Error("Invalid calling remark.");
+  const existing = Array.isArray(bill.callingRemarks) ? bill.callingRemarks : [];
+  const nextList = existing.filter((item) => item.id !== remarkId);
+
+  await applyBillDocUpdate(bill.id, {
+    callingRemarks: nextList,
+    ...summarizeLatestCallingRemark(nextList),
+  });
+
+  await logActivity({
+    tenderId: bill.tenderId,
+    tenderUniqueId: bill.tenderUniqueId,
+    tenderNumber: bill.tenderNumber,
+    previousStatus: bill.status,
+    newStatus: bill.status,
+    actionName: "Calling Remark Removed",
+    actionDate: getTodayISO(),
+    performedBy: user?.uid || "",
+    performedByName: user?.name || user?.email || "User",
+    remarks: bill.billingMonthLabel || "",
+    entityType: "BILL",
+    entityId: bill.id,
+  });
+
+  return nextList;
+}

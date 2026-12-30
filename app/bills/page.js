@@ -12,6 +12,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  PhoneCall,
 } from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -35,6 +36,10 @@ import {
   BillReceiveTable,
   resolveBillReceiveAmounts,
 } from "@/components/bills/BillReceiveTable";
+import {
+  CallingRemarkModal,
+  CallingRemarkSummaryTable,
+} from "@/components/bills/CallingRemarkModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import {
@@ -235,6 +240,7 @@ function BillsContent() {
   const [viewBill, setViewBill] = useState(null);
   const [reportBill, setReportBill] = useState(null);
   const [ledgerBill, setLedgerBill] = useState(null);
+  const [callingRemarkBillId, setCallingRemarkBillId] = useState(null);
   const [supervisorModalBills, setSupervisorModalBills] = useState([]);
   const [supervisorBillNo, setSupervisorBillNo] = useState("");
   const [supervisorBillDate, setSupervisorBillDate] = useState("");
@@ -522,6 +528,29 @@ function BillsContent() {
   const selectedBills = useMemo(
     () => filtered.filter((b) => selectedIds.includes(b.id)),
     [filtered, selectedIds]
+  );
+
+  const showCallingRemarkCol =
+    activeTab === "overdue-time" || activeTab === "cheque-overdue";
+
+  const activeCallingStageLabel = useMemo(() => {
+    if (activeTab === "overdue-time") {
+      const stageKey = OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab];
+      return stageKey ? OVERDUE_TIME_STAGE_LABELS[stageKey] : "Bill Date Over Due";
+    }
+    if (activeTab === "cheque-overdue") {
+      const stageKey = CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab];
+      return stageKey ? OVERDUE_TIME_STAGE_LABELS[stageKey] : "Cheque Receive Overdue";
+    }
+    return "";
+  }, [activeTab, overdueSubTab, chequeSubTab]);
+
+  const callingRemarkBill = useMemo(
+    () =>
+      callingRemarkBillId
+        ? records.find((r) => r.id === callingRemarkBillId) || null
+        : null,
+    [records, callingRemarkBillId]
   );
 
   const setTab = (tabKey) => {
@@ -2174,6 +2203,7 @@ function BillsContent() {
                     {activeTab !== "all" && activeTab !== "not-ready" && (
                       <th>10</th>
                     )}
+                    {showCallingRemarkCol && <th>11</th>}
                   </tr>
                   <tr className="ledger-head-row">
                     <th></th>
@@ -2189,6 +2219,7 @@ function BillsContent() {
                       <th className="text-right">Bill Amount</th>
                     )}
                     <th>Bill Status</th>
+                    {showCallingRemarkCol && <th>Calling Remark</th>}
                     <th className="text-right">Action</th>
                   </tr>
                 </thead>
@@ -2207,7 +2238,7 @@ function BillsContent() {
                         {formatCurrency(filtered.reduce((s, x) => s + Number(x.billAmount || 0), 0))}
                       </td>
                     )}
-                    <td colSpan={2} className="text-center">-</td>
+                    <td colSpan={showCallingRemarkCol ? 3 : 2} className="text-center">-</td>
                   </tr>
                   {paginated.map((b, idx) => {
                     const linkedTender = tenderMap[b.tenderId] || null;
@@ -2419,6 +2450,48 @@ function BillsContent() {
                           )}
                         </div>
                       </td>
+                      {showCallingRemarkCol && (() => {
+                        const callRemarks = Array.isArray(b.callingRemarks)
+                          ? b.callingRemarks
+                          : [];
+                        const latest =
+                          callRemarks.length > 0
+                            ? callRemarks[callRemarks.length - 1]
+                            : null;
+                        return (
+                          <td className="min-w-[200px] max-w-[260px]">
+                            <div className="space-y-1">
+                              {latest ? (
+                                <div className="text-[11px] bg-purple-50/70 border border-purple-200 rounded-md px-2 py-1">
+                                  <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-purple-900">
+                                    <span>{latest.personName || "Staff"}</span>
+                                    <span>{formatDate(latest.date)}</span>
+                                  </div>
+                                  <div className="text-slate-900 font-medium line-clamp-2 mt-0.5">
+                                    {latest.remark}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-[10.5px] text-slate-400">
+                                  No call remark yet
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setCallingRemarkBillId(b.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#063b2b] hover:bg-[#0b6e4f] text-white text-[10.5px] font-bold cursor-pointer"
+                              >
+                                <PhoneCall className="h-3 w-3" />
+                                <span>
+                                  {callRemarks.length > 0
+                                    ? `Remark Table (${callRemarks.length})`
+                                    : "+ Add Remark"}
+                                </span>
+                              </button>
+                            </div>
+                          </td>
+                        );
+                      })()}
                       <td className="text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <TenderBillReportButton
@@ -2643,6 +2716,20 @@ function BillsContent() {
             )}
           </div>
         )}
+
+        {showCallingRemarkCol &&
+          !(
+            activeTab === "cheque-overdue" &&
+            chequeSubTab === "pending" &&
+            !monthParam
+          ) && (
+            <CallingRemarkSummaryTable
+              bills={filtered}
+              tenderMap={tenderMap}
+              onOpenRemarkModal={(bill) => setCallingRemarkBillId(bill.id)}
+              userProfile={userProfile}
+            />
+          )}
       </div>
 
       {/* View Bill Details & Payment History */}
@@ -3133,6 +3220,15 @@ function BillsContent() {
             : null
         }
         bills={records}
+      />
+
+      <CallingRemarkModal
+        key={callingRemarkBill?.id || "calling-remark-none"}
+        isOpen={Boolean(callingRemarkBill)}
+        onClose={() => setCallingRemarkBillId(null)}
+        bill={callingRemarkBill}
+        defaultStageLabel={activeCallingStageLabel}
+        userProfile={userProfile}
       />
     </DashboardShell>
   );
