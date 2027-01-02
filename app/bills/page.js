@@ -531,9 +531,46 @@ function BillsContent() {
     page * effectivePageSize
   );
 
+  const isOverdueTimeAssigned = (bill) =>
+    Boolean(
+      bill?.overdueTimeStage &&
+        bill.overdueTimeStage !== OVERDUE_TIME_STAGE.PENDING
+    );
+
+  const isChequeOverdueAssigned = (bill) =>
+    Boolean(
+      bill?.chequeOverdueStage &&
+        bill.chequeOverdueStage !== OVERDUE_TIME_STAGE.PENDING &&
+        Object.values(CHEQUE_SUBTAB_STAGE_MAP).includes(bill.chequeOverdueStage)
+    );
+
+  const isRowLockedFromSending = (bill) => {
+    if (!bill) return false;
+    if (activeTab === "all") {
+      return bill.status !== BILL_STATUS.BILL_PENDING;
+    }
+    if (
+      activeTab === "overdue-time" &&
+      (overdueSubTab === "all" || overdueSubTab === "pending")
+    ) {
+      return isOverdueTimeAssigned(bill);
+    }
+    if (
+      activeTab === "cheque-overdue" &&
+      (chequeSubTab === "all" || chequeSubTab === "pending")
+    ) {
+      return isChequeOverdueAssigned(bill);
+    }
+    return false;
+  };
+
   const selectedBills = useMemo(
-    () => filtered.filter((b) => selectedIds.includes(b.id)),
-    [filtered, selectedIds]
+    () =>
+      filtered.filter(
+        (b) => selectedIds.includes(b.id) && !isRowLockedFromSending(b)
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, selectedIds, activeTab, overdueSubTab, chequeSubTab]
   );
 
   const showCallingRemarkCol =
@@ -581,13 +618,28 @@ function BillsContent() {
     router.push(`/bills?${params.toString()}`);
   };
 
-  const handleMoveOverdueStage = (stageKey) => {
+  const handleMoveOverdueStage = async (stageKey) => {
     const label = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
+    const lockAlreadyAssigned =
+      (overdueSubTab === "all" || overdueSubTab === "pending") &&
+      stageKey !== OVERDUE_TIME_STAGE.PENDING;
+    const eligible = lockAlreadyAssigned
+      ? selectedBills.filter((b) => !isOverdueTimeAssigned(b))
+      : selectedBills;
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    if (eligible.length === 0) {
+      toast.info("Selected tender(s) pehle hi kisi stage me bheje ja chuke hain.");
+      setSelectedIds([]);
+      return;
+    }
     return runBatchTransition(
       (bill) => moveBillOverdueTimeStage(bill, stageKey, userProfile),
       stageKey === OVERDUE_TIME_STAGE.PENDING
-        ? `${selectedBills.length} bill(s) moved back to Bill Date Over Due.`
-        : `${selectedBills.length} bill(s) sent to ${label}.`,
+        ? `${eligible.length} bill(s) moved back to Bill Date Over Due.`
+        : `${eligible.length} bill(s) sent to ${label}.`,
       `Failed to move bill(s) to ${label}.`
     );
   };
@@ -602,13 +654,28 @@ function BillsContent() {
     router.push(`/bills?${params.toString()}`);
   };
 
-  const handleMoveChequeOverdueStage = (stageKey) => {
+  const handleMoveChequeOverdueStage = async (stageKey) => {
     const label = OVERDUE_TIME_STAGE_LABELS[stageKey] || stageKey;
+    const lockAlreadyAssigned =
+      (chequeSubTab === "all" || chequeSubTab === "pending") &&
+      stageKey !== OVERDUE_TIME_STAGE.PENDING;
+    const eligible = lockAlreadyAssigned
+      ? selectedBills.filter((b) => !isChequeOverdueAssigned(b))
+      : selectedBills;
+    if (selectedBills.length === 0) {
+      toast.error("Please select at least one tender checkbox first.");
+      return;
+    }
+    if (eligible.length === 0) {
+      toast.info("Selected tender(s) pehle hi kisi calling stage me bheje ja chuke hain.");
+      setSelectedIds([]);
+      return;
+    }
     return runBatchTransition(
       (bill) => moveBillChequeOverdueStage(bill, stageKey, userProfile),
       stageKey === OVERDUE_TIME_STAGE.PENDING
-        ? `${selectedBills.length} bill(s) moved back to Cheque Receive Overdue.`
-        : `${selectedBills.length} bill(s) sent to ${label}.`,
+        ? `${eligible.length} bill(s) moved back to Cheque Receive Overdue.`
+        : `${eligible.length} bill(s) sent to ${label}.`,
       `Failed to move bill(s) to ${label}.`
     );
   };
@@ -2252,7 +2319,9 @@ function BillsContent() {
                   <tr className="ledger-num-row">
                     <th className="w-10">
                       {activeTab !== "all" && (() => {
-                        const selectableRows = paginated;
+                        const selectableRows = paginated.filter(
+                          (r) => !isRowLockedFromSending(r)
+                        );
                         return (
                           <input
                             type="checkbox"
@@ -2349,34 +2418,43 @@ function BillsContent() {
                     );
                     const isSentToCurrentLocked =
                       activeTab === "all" && b.status !== BILL_STATUS.BILL_PENDING;
+                    const isRowLocked = isRowLockedFromSending(b);
+                    const lockedTitle = isSentToCurrentLocked
+                      ? "Already sent to Make Current Bill (Locked)"
+                      : activeTab === "overdue-time" && isOverdueTimeAssigned(b)
+                      ? `Already sent to ${
+                          OVERDUE_TIME_STAGE_LABELS[b.overdueTimeStage] ||
+                          b.overdueTimeStage
+                        } (Locked)`
+                      : activeTab === "cheque-overdue" &&
+                        isChequeOverdueAssigned(b)
+                      ? `Already sent to ${
+                          OVERDUE_TIME_STAGE_LABELS[b.chequeOverdueStage] ||
+                          b.chequeOverdueStage
+                        } (Locked)`
+                      : "Select row";
                     const tenderSentCount = sentCountByTender[b.tenderId] || 0;
                     return (
                     <tr
                       key={b.id}
-                      className={isSentToCurrentLocked ? "ledger-row-sent-yellow" : ""}
+                      className={isRowLocked ? "ledger-row-sent-yellow" : ""}
                     >
                       <td>
                         <input
                           type="checkbox"
-                          disabled={isSentToCurrentLocked}
-                          checked={
-                            !isSentToCurrentLocked && selectedIds.includes(b.id)
-                          }
+                          disabled={isRowLocked}
+                          checked={!isRowLocked && selectedIds.includes(b.id)}
                           onChange={() => {
-                            if (isSentToCurrentLocked) return;
+                            if (isRowLocked) return;
                             setSelectedIds((prev) =>
                               prev.includes(b.id)
                                 ? prev.filter((x) => x !== b.id)
                                 : [...prev, b.id]
                             );
                           }}
-                          title={
-                            isSentToCurrentLocked
-                              ? "Already sent to Make Current Bill (Locked)"
-                              : "Select row"
-                          }
+                          title={lockedTitle}
                           className={`rounded border-slate-300 text-[#0b6e4f] ${
-                            isSentToCurrentLocked ? "opacity-40 cursor-not-allowed" : ""
+                            isRowLocked ? "opacity-40 cursor-not-allowed" : ""
                           }`}
                         />
                       </td>
@@ -2505,7 +2583,14 @@ function BillsContent() {
                           {activeTab === "overdue-time" &&
                             b.overdueTimeStage &&
                             b.overdueTimeStage !== OVERDUE_TIME_STAGE.PENDING && (
-                              <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold whitespace-nowrap">
+                              <span
+                                className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                                  isRowLocked
+                                    ? "bg-amber-200/80 text-amber-950 border border-amber-500"
+                                    : "bg-rose-50 text-rose-800 border border-rose-200"
+                                }`}
+                              >
+                                {isRowLocked ? "Sent → " : ""}
                                 {OVERDUE_TIME_STAGE_LABELS[b.overdueTimeStage] ||
                                   b.overdueTimeStage}
                               </span>
@@ -2513,7 +2598,14 @@ function BillsContent() {
                           {activeTab === "cheque-overdue" &&
                             b.chequeOverdueStage &&
                             b.chequeOverdueStage !== OVERDUE_TIME_STAGE.PENDING && (
-                              <span className="inline-flex px-1.5 py-0.5 rounded bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-bold whitespace-nowrap">
+                              <span
+                                className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                                  isRowLocked
+                                    ? "bg-amber-200/80 text-amber-950 border border-amber-500"
+                                    : "bg-purple-50 text-purple-900 border border-purple-200"
+                                }`}
+                              >
+                                {isRowLocked ? "Sent → " : ""}
                                 {OVERDUE_TIME_STAGE_LABELS[b.chequeOverdueStage] ||
                                   b.chequeOverdueStage}
                               </span>
