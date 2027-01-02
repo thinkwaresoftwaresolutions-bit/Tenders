@@ -3,12 +3,24 @@
 import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarCheck, Search, Eye, Calendar } from "lucide-react";
+import {
+  CalendarCheck,
+  Search,
+  Eye,
+  Calendar,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+  Maximize2,
+  Download,
+  FileText,
+} from "lucide-react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   useHubContext,
   matchesHubContext,
 } from "@/components/layout/PageContextBar";
+import { Modal } from "@/components/common/Modal";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import {
@@ -17,6 +29,7 @@ import {
   resolvePageSize,
 } from "@/components/common/Pagination";
 import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/contexts/ToastContext";
 import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
@@ -25,13 +38,20 @@ import {
   getLabourStage,
   subscribeToLabourRecords,
   subscribeToAllLabourAttendance,
+  uploadTenderAttendancePhotos,
+  deleteTenderAttendancePhoto,
 } from "@/services/labourService";
-import { formatMonthLabel, getCurrentMonthKey } from "@/utils/formatters";
+import {
+  formatDate,
+  formatMonthLabel,
+  getCurrentMonthKey,
+} from "@/utils/formatters";
 
 function LabourAttendanceTendersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { userProfile } = useAuth();
+  const toast = useToast();
   const hubContext = useHubContext();
 
   const monthParam = searchParams?.get("month") || "";
@@ -46,6 +66,11 @@ function LabourAttendanceTendersContent() {
     useState("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  const [uploadTargetBill, setUploadTargetBill] = useState(null);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [deletingPhotoId, setDeletingPhotoId] = useState("");
+  const [previewPhoto, setPreviewPhoto] = useState(null);
 
   useEffect(() => {
     if (!userProfile) return;
@@ -119,6 +144,17 @@ function LabourAttendanceTendersContent() {
       }
     });
     return counts;
+  }, [attendanceDocs]);
+
+  const photosByTenderMonth = useMemo(() => {
+    const map = {};
+    attendanceDocs.forEach((doc) => {
+      if (!doc?.tenderId || !doc?.monthKey) return;
+      if (Array.isArray(doc.attendancePhotos) && doc.attendancePhotos.length > 0) {
+        map[`${doc.tenderId}_${doc.monthKey}`] = doc.attendancePhotos;
+      }
+    });
+    return map;
   }, [attendanceDocs]);
 
   // All entries sent from 26 Report All Month to Current Bill & Labour Record
@@ -254,6 +290,77 @@ function LabourAttendanceTendersContent() {
     [filtered, attendanceCountByTenderMonth]
   );
 
+  const totalFilteredPhotoTenders = useMemo(
+    () =>
+      filtered.filter(
+        (b) =>
+          (
+            photosByTenderMonth[
+              `${b.tenderId}_${b.billingMonth || getCurrentMonthKey()}`
+            ] || []
+          ).length > 0
+      ).length,
+    [filtered, photosByTenderMonth]
+  );
+
+  const activeUploadMonthKey = uploadTargetBill
+    ? uploadTargetBill.billingMonth || getCurrentMonthKey()
+    : "";
+  const activeUploadPhotos = useMemo(() => {
+    if (!uploadTargetBill) return [];
+    return (
+      photosByTenderMonth[
+        `${uploadTargetBill.tenderId}_${activeUploadMonthKey}`
+      ] || []
+    );
+  }, [uploadTargetBill, activeUploadMonthKey, photosByTenderMonth]);
+
+  const handleUploadPhotos = async (fileList) => {
+    if (!uploadTargetBill || !fileList || fileList.length === 0) return;
+    setUploadingPhotos(true);
+    try {
+      await uploadTenderAttendancePhotos(
+        {
+          tenderId: uploadTargetBill.tenderId,
+          tenderUniqueId: uploadTargetBill.tenderUniqueId,
+          monthKey: activeUploadMonthKey,
+          files: fileList,
+          existingPhotos: activeUploadPhotos,
+        },
+        userProfile
+      );
+      toast.success(
+        `${fileList.length} attendance photo(s) uploaded for ${uploadTargetBill.tenderUniqueId}.`
+      );
+    } catch (err) {
+      toast.error(err?.message || "Failed to upload attendance photo.");
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  const handleDeletePhoto = async (photo) => {
+    if (!uploadTargetBill || !photo) return;
+    const pid = photo.id || photo.url;
+    setDeletingPhotoId(pid);
+    try {
+      await deleteTenderAttendancePhoto(
+        {
+          tenderId: uploadTargetBill.tenderId,
+          monthKey: activeUploadMonthKey,
+          photo,
+          existingPhotos: activeUploadPhotos,
+        },
+        userProfile
+      );
+      toast.success("Attendance photo deleted.");
+    } catch (err) {
+      toast.error(err?.message || "Failed to delete attendance photo.");
+    } finally {
+      setDeletingPhotoId("");
+    }
+  };
+
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
   const paginated = filtered.slice(
     (page - 1) * effectivePageSize,
@@ -356,7 +463,8 @@ function LabourAttendanceTendersContent() {
                     <th>4</th>
                     <th>5</th>
                     <th className="text-center">6</th>
-                    <th className="text-right">7</th>
+                    <th className="text-center">7</th>
+                    <th className="text-right">8</th>
                   </tr>
                   <tr className="ledger-head-row">
                     <th className="text-center">SN</th>
@@ -366,6 +474,7 @@ function LabourAttendanceTendersContent() {
                     <th>Partner</th>
                     <th>Location, Dept &amp; Work Type</th>
                     <th className="text-center">Attendance</th>
+                    <th className="text-center">Upload Attendance</th>
                     <th className="text-right">Action</th>
                   </tr>
                 </thead>
@@ -375,6 +484,9 @@ function LabourAttendanceTendersContent() {
                     <td colSpan={5}>{filtered.length} Tender(s)</td>
                     <td className="text-center whitespace-nowrap">
                       {totalFilteredMarkedTenders} Added
+                    </td>
+                    <td className="text-center whitespace-nowrap">
+                      {totalFilteredPhotoTenders} Uploaded
                     </td>
                     <td />
                   </tr>
@@ -390,6 +502,10 @@ function LabourAttendanceTendersContent() {
                       attendanceCountByTenderMonth[
                         `${b.tenderId}_${b.billingMonth || ""}`
                       ] || 0;
+                    const rowPhotos =
+                      photosByTenderMonth[
+                        `${b.tenderId}_${b.billingMonth || getCurrentMonthKey()}`
+                      ] || [];
                     return (
                       <tr key={b.id}>
                         <td className="text-center font-semibold text-slate-600">
@@ -442,6 +558,30 @@ function LabourAttendanceTendersContent() {
                             </span>
                           )}
                         </td>
+                        <td className="text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setUploadTargetBill(b)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                              rowPhotos.length > 0
+                                ? "bg-emerald-50 hover:bg-emerald-100 text-[#063b2b] border-emerald-300"
+                                : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300"
+                            }`}
+                            title="Upload or View Attendance Photo"
+                          >
+                            {rowPhotos.length > 0 ? (
+                              <>
+                                <ImageIcon className="h-3.5 w-3.5 text-[#0b6e4f]" />
+                                <span>{rowPhotos.length} Photo(s)</span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="h-3.5 w-3.5 text-amber-700" />
+                                <span>Upload Photo</span>
+                              </>
+                            )}
+                          </button>
+                        </td>
                         <td className="text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <Link
@@ -483,6 +623,204 @@ function LabourAttendanceTendersContent() {
           </div>
         )}
       </div>
+
+      {/* Upload / View Attendance Photos Modal */}
+      <Modal
+        isOpen={Boolean(uploadTargetBill)}
+        onClose={() => {
+          if (!uploadingPhotos) setUploadTargetBill(null);
+        }}
+        title={
+          uploadTargetBill
+            ? `Upload Attendance Photo — ${uploadTargetBill.tenderUniqueId || ""}`
+            : "Upload Attendance Photo"
+        }
+        subtitle={
+          uploadTargetBill
+            ? `${formatMonthLabel(activeUploadMonthKey)} • ${uploadTargetBill.firmName || "-"} • ${uploadTargetBill.departmentName || "-"} (${uploadTargetBill.location || "-"})`
+            : ""
+        }
+        size="lg"
+        footer={
+          <button
+            type="button"
+            onClick={() => setUploadTargetBill(null)}
+            className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+          >
+            Close
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <label className="flex flex-col items-center justify-center gap-2 p-5 border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 rounded-xl cursor-pointer transition-colors">
+            <div className="h-10 w-10 rounded-full bg-emerald-100 text-[#0b6e4f] flex items-center justify-center">
+              <Upload className="h-5 w-5" />
+            </div>
+            <div className="text-center">
+              <p className="text-xs font-bold text-[#063b2b]">
+                {uploadingPhotos
+                  ? "Uploading attendance photo(s)..."
+                  : "Click to select attendance photo(s) or PDF"}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Supports JPG, PNG, WEBP, PDF (you can select multiple files at once)
+              </p>
+            </div>
+            <input
+              type="file"
+              accept="image/*,.pdf"
+              multiple
+              disabled={uploadingPhotos}
+              onChange={(e) => {
+                const chosen = Array.from(e.target.files || []);
+                e.target.value = "";
+                if (chosen.length > 0) {
+                  handleUploadPhotos(chosen);
+                }
+              }}
+              className="hidden"
+            />
+          </label>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+              <span>Uploaded Attendance Photos ({activeUploadPhotos.length})</span>
+            </div>
+
+            {activeUploadPhotos.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 border border-slate-200 rounded-xl bg-slate-50">
+                Abhi koi attendance photo upload nahi hui hai.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {activeUploadPhotos.map((photo) => {
+                  const pid = photo.id || photo.url;
+                  const isPdf =
+                    (photo.contentType || "").toLowerCase().includes("pdf") ||
+                    (photo.name || "").toLowerCase().endsWith(".pdf");
+                  return (
+                    <div
+                      key={pid}
+                      className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs flex flex-col"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhoto(photo)}
+                        className="block w-full h-40 bg-slate-100 flex items-center justify-center overflow-hidden group cursor-pointer"
+                        title="Click to View Full Photo"
+                      >
+                        {isPdf ? (
+                          <div className="flex flex-col items-center gap-1.5 text-slate-600">
+                            <FileText className="h-9 w-9 text-[#0b6e4f]" />
+                            <span className="text-[11px] font-semibold">
+                              PDF Document
+                            </span>
+                          </div>
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={photo.url}
+                            alt={photo.name || "Attendance Photo"}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                        )}
+                      </button>
+                      <div className="p-2.5 flex items-center justify-between gap-2 border-t border-slate-100">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-800 truncate">
+                            {photo.name || "Attendance Photo"}
+                          </p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {photo.uploadedAt
+                              ? formatDate(photo.uploadedAt)
+                              : ""}{" "}
+                            {photo.uploadedByName
+                              ? `• ${photo.uploadedByName}`
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPhoto(photo)}
+                            className="p-1.5 text-[#0b6e4f] hover:bg-emerald-50 rounded-md cursor-pointer"
+                            title="View Full Photo"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                          </button>
+                          <a
+                            href={photo.url}
+                            download={photo.name || "attendance-photo"}
+                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                            title="Download"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            disabled={deletingPhotoId === pid}
+                            onClick={() => handleDeletePhoto(photo)}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-md disabled:opacity-50 cursor-pointer"
+                            title="Delete Photo"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Full-Size Preview Modal */}
+      <Modal
+        isOpen={Boolean(previewPhoto)}
+        onClose={() => setPreviewPhoto(null)}
+        title={previewPhoto?.name || "Attendance Photo"}
+        size="xl"
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <a
+              href={previewPhoto?.url || "#"}
+              download={previewPhoto?.name || "attendance-photo"}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#0b6e4f] hover:bg-[#08523b] rounded-lg"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setPreviewPhoto(null)}
+              className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        {previewPhoto &&
+          ((previewPhoto.contentType || "").toLowerCase().includes("pdf") ||
+          (previewPhoto.name || "").toLowerCase().endsWith(".pdf") ? (
+            <iframe
+              src={previewPhoto.url}
+              title={previewPhoto.name || "PDF Preview"}
+              className="w-full h-[70vh] rounded-lg border border-slate-200"
+            />
+          ) : (
+            <div className="flex items-center justify-center bg-slate-100 rounded-lg p-2 max-h-[75vh] overflow-auto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewPhoto.url}
+                alt={previewPhoto.name || "Attendance Photo"}
+                className="max-w-full max-h-[70vh] object-contain rounded"
+              />
+            </div>
+          ))}
+      </Modal>
     </DashboardShell>
   );
 }

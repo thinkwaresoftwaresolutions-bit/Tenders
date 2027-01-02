@@ -33,6 +33,7 @@ import {
 } from "@/services/tenderService";
 import { getTenderActivityLogs } from "@/services/activityService";
 import { getBillingRecordsForTender } from "@/services/billingService";
+import { openDocumentUrl } from "@/services/storageService";
 import { getEmdRecordsForTender } from "@/services/emdService";
 import { formatCurrency, formatDate, formatDateTime } from "@/utils/formatters";
 
@@ -384,17 +385,16 @@ function TenderDetailContent() {
               </h2>
               <div className="space-y-2 text-xs">
                 {tender.documentUrl ? (
-                  <a
-                    href={tender.documentUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-[#0b6e4f]"
+                  <button
+                    type="button"
+                    onClick={() => openDocumentUrl(tender.documentUrl)}
+                    className="w-full flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-[#0b6e4f] text-left"
                   >
                     <span className="truncate font-medium">
-                      Notice: {tender.documentName || "Tender PDF"}
+                      Notice: {tender.documentName || "Tender Photo / PDF"}
                     </span>
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  </a>
+                  </button>
                 ) : (
                   <p className="text-slate-400">No tender notice uploaded.</p>
                 )}

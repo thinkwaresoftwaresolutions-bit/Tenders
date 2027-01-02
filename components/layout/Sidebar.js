@@ -13,6 +13,7 @@ import {
   BarChart3,
   Pencil,
   Download,
+  FolderKanban,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -47,10 +48,15 @@ export function Sidebar({
   };
 
   const isDashboardActive = pathname.startsWith("/dashboard");
+  const isMastersActive =
+    pathname.startsWith("/masters") ||
+    pathname.startsWith("/users") ||
+    pathname.startsWith("/settings");
   const isReportsActive = pathname.startsWith("/reports");
   const isTenderEditActive = pathname.startsWith("/tender-edit");
   const isTenderHubActive =
     !isDashboardActive &&
+    !isMastersActive &&
     !isReportsActive &&
     !isTenderEditActive &&
     (pathname === "/tender" ||
@@ -62,10 +68,7 @@ export function Sidebar({
       pathname.startsWith("/labour-records") ||
       pathname.startsWith("/labour-attendance") ||
       pathname.startsWith("/bank") ||
-      pathname.startsWith("/emd") ||
-      pathname.startsWith("/masters") ||
-      pathname.startsWith("/users") ||
-      pathname.startsWith("/settings"));
+      pathname.startsWith("/emd"));
 
   const navItems = [
     {
@@ -74,6 +77,16 @@ export function Sidebar({
       icon: LayoutDashboard,
       active: isDashboardActive,
     },
+    ...(canViewReports || isAdmin
+      ? [
+          {
+            label: "Masters",
+            href: "/masters",
+            icon: FolderKanban,
+            active: isMastersActive,
+          },
+        ]
+      : []),
     {
       label: "Tender Hub",
       href: "/tender",

@@ -138,12 +138,14 @@ function getActiveSection(pathname, tab = "") {
   if (pathname.startsWith("/labour-records")) return "labour-records";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/dashboard")) return "dashboard";
-  if (pathname.startsWith("/masters")) return "masters";
   if (
-    pathname.startsWith("/tender-edit") ||
+    pathname.startsWith("/masters") ||
     pathname.startsWith("/users") ||
     pathname.startsWith("/settings")
   ) {
+    return "masters";
+  }
+  if (pathname.startsWith("/tender-edit")) {
     return "admin";
   }
   return "detail";
@@ -218,9 +220,11 @@ function getPageTitle(pathname, tab) {
   if (pathname.startsWith("/masters/partners")) return "2. PARTNER MASTER";
   if (pathname.startsWith("/masters/departments")) return "3. DEPARTMENT MASTER";
   if (pathname.startsWith("/masters/work-types")) return "4. WORK TYPE MASTER";
+  if (pathname.startsWith("/masters/branches")) return "5. BRANCH MASTER";
+  if (pathname.startsWith("/masters/banks")) return "6. BANK MASTER";
   if (pathname.startsWith("/tender-edit")) return "1. EDIT TENDERS (ADMIN)";
-  if (pathname.startsWith("/users")) return "1. STAFF MANAGEMENT";
-  if (pathname.startsWith("/settings")) return "2. SETTINGS";
+  if (pathname.startsWith("/users")) return "7. STAFF MASTER";
+  if (pathname.startsWith("/settings")) return "8. SETTINGS MASTER";
   if (pathname.startsWith("/tenders")) return "1. TENDER DETAILS & TIMELINE";
   return "TENDER";
 }
@@ -539,11 +543,13 @@ export function PageContextBar() {
       items.push({ section: "masters", label: "PARTNER MASTER", href: "/masters/partners" });
       items.push({ section: "masters", label: "DEPARTMENT MASTER", href: "/masters/departments" });
       items.push({ section: "masters", label: "WORK TYPE MASTER", href: "/masters/work-types" });
+      items.push({ section: "masters", label: "BRANCH MASTER", href: "/masters/branches" });
+      items.push({ section: "masters", label: "BANK MASTER", href: "/masters/banks" });
     }
     if (isAdmin) {
       items.push({ section: "admin", label: "EDIT TENDERS (ADMIN)", href: "/tender-edit" });
-      items.push({ section: "admin", label: "STAFF MANAGEMENT", href: "/users" });
-      items.push({ section: "admin", label: "SETTINGS", href: "/settings" });
+      items.push({ section: "masters", label: "STAFF MASTER", href: "/users" });
+      items.push({ section: "masters", label: "SETTINGS MASTER", href: "/settings" });
     }
     return items;
   }, [tenders, bills, emds, hubContext, canViewReports, isAdmin, isOverdueTimeBill, isChequeOverdueBill]);
@@ -570,6 +576,7 @@ export function PageContextBar() {
       if (effectiveTab === "received") return b.status === BILL_STATUS.BILL_RECEIVED;
       if (effectiveTab === "overdue-time") {
         if (!isOverdueTimeBill(b)) return false;
+        if (subParam === "all") return true;
         const stage = b.overdueTimeStage || "PENDING";
         const subStageMap = {
           "pf-esic": "PF_ESIC",
@@ -587,6 +594,7 @@ export function PageContextBar() {
       }
       if (effectiveTab === "cheque-overdue") {
         if (!isChequeOverdueBill(b)) return false;
+        if (subParam === "all") return true;
         const stage = b.chequeOverdueStage || "PENDING";
         const chequeSubMap = {
           "calling-1": "CALLING_1",
@@ -810,7 +818,7 @@ export function PageContextBar() {
     return byPath ? byPath.href : "";
   }, [activeSection, monthParam, pathname, tab, sectionParticulars]);
 
-  if (pathname === "/tender") return null;
+  if (pathname === "/tender" || pathname === "/masters") return null;
 
   return (
     <div className="space-y-3 mb-5 no-print">
@@ -888,7 +896,12 @@ export function PageContextBar() {
                   const effectiveTab = tab === "current-bill" ? "not-ready" : tab;
                   const params = new URLSearchParams();
                   if (effectiveTab) params.set("tab", effectiveTab);
-                  if (effectiveTab === "overdue-time" && subParam && subParam !== "pending") {
+                  if (
+                    (effectiveTab === "overdue-time" ||
+                      effectiveTab === "cheque-overdue") &&
+                    subParam &&
+                    subParam !== "pending"
+                  ) {
                     params.set("sub", subParam);
                   }
                   if (nextMonth) params.set("month", nextMonth);

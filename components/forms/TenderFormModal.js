@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Plus, ChevronDown, X } from "lucide-react";
+import { Plus, ChevronDown, X, Upload, Image as ImageIcon, FileText } from "lucide-react";
 import { Modal } from "@/components/common/Modal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -10,6 +10,7 @@ import {
   createTender,
   updateTender,
 } from "@/services/tenderService";
+import { openDocumentUrl } from "@/services/storageService";
 import { getLocations, createLocation } from "@/services/locationService";
 import { getRecordPartnerIds } from "@/services/partnerService";
 
@@ -58,8 +59,18 @@ function TenderFormModalInner({
   );
   const [loadingId, setLoadingId] = useState(!editingTender);
   const [saving, setSaving] = useState(false);
+  const [tenderPhotoFile, setTenderPhotoFile] = useState(null);
+  const [tenderPhotoPreview, setTenderPhotoPreview] = useState("");
   const [partnerMenuOpen, setPartnerMenuOpen] = useState(false);
   const partnerMenuRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (tenderPhotoPreview) {
+        URL.revokeObjectURL(tenderPhotoPreview);
+      }
+    };
+  }, [tenderPhotoPreview]);
 
   useEffect(() => {
     if (!partnerMenuOpen) return;
@@ -210,10 +221,10 @@ function TenderFormModalInner({
     setSaving(true);
     try {
       if (editingTender) {
-        await updateTender(editingTender, payload, null, userProfile);
+        await updateTender(editingTender, payload, tenderPhotoFile, userProfile);
         toast.success(`Tender ${editingTender.uniqueId} updated.`);
       } else {
-        const created = await createTender(payload, null, userProfile);
+        const created = await createTender(payload, tenderPhotoFile, userProfile);
         toast.success(`Tender ${created.uniqueId} created.`);
       }
       onSaved?.();
@@ -538,6 +549,90 @@ function TenderFormModalInner({
             placeholder="0.00"
             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
           />
+        </div>
+
+        <div className="sm:col-span-2 lg:col-span-3 pt-1">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
+            <ImageIcon className="h-3.5 w-3.5 text-[#0b6e4f]" />
+            <span>Upload Tender Photo / Document (Optional)</span>
+          </label>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40">
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#0b6e4f] hover:bg-[#08523b] text-white text-xs font-bold rounded-lg shadow-2xs cursor-pointer shrink-0">
+              <Upload className="h-3.5 w-3.5" />
+              <span>{tenderPhotoFile ? "Change Photo" : "Choose Tender Photo"}</span>
+              <input
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  e.target.value = "";
+                  if (!file) return;
+                  if (tenderPhotoPreview) URL.revokeObjectURL(tenderPhotoPreview);
+                  setTenderPhotoFile(file);
+                  if ((file.type || "").startsWith("image/")) {
+                    setTenderPhotoPreview(URL.createObjectURL(file));
+                  } else {
+                    setTenderPhotoPreview("");
+                  }
+                }}
+                className="hidden"
+              />
+            </label>
+
+            {tenderPhotoFile ? (
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                {tenderPhotoPreview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={tenderPhotoPreview}
+                    alt="Tender preview"
+                    className="h-12 w-12 rounded-lg object-cover border border-emerald-200 shrink-0"
+                  />
+                ) : (
+                  <div className="h-10 w-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                    <FileText className="h-5 w-5 text-[#0b6e4f]" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-slate-900 truncate">
+                    {tenderPhotoFile.name}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {(tenderPhotoFile.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tenderPhotoPreview) URL.revokeObjectURL(tenderPhotoPreview);
+                    setTenderPhotoFile(null);
+                    setTenderPhotoPreview("");
+                  }}
+                  className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-md cursor-pointer"
+                  title="Remove selected photo"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : editingTender?.documentUrl ? (
+              <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                <span className="text-xs text-slate-600 truncate">
+                  Current: {editingTender.documentName || "Tender Photo"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openDocumentUrl(editingTender.documentUrl)}
+                  className="px-2.5 py-1 text-[11px] font-bold text-[#0b6e4f] bg-white border border-emerald-300 rounded-md hover:bg-emerald-50 shrink-0 cursor-pointer"
+                >
+                  View
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Supports JPG, PNG, WEBP, PDF
+              </span>
+            )}
+          </div>
         </div>
       </form>
     </Modal>

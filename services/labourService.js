@@ -72,6 +72,10 @@ export function isLabourFormComplete(data = {}) {
   return getMissingJoiningFields(data).length === 0;
 }
 
+export function isLabourPfApplicable(record) {
+  return record?.pfApplicable !== "NO";
+}
+
 export function getLabourStage(rec) {
   if (rec?.stage === LABOUR_STAGE.LEFT || rec?.status === "INACTIVE") {
     return LABOUR_STAGE.LEFT;
@@ -367,6 +371,107 @@ export async function saveTenderMonthlyAttendance(
     { merge: true }
   );
   return { id: docId, ...payload };
+}
+
+export async function uploadTenderAttendancePhotos(
+  { tenderId, tenderUniqueId, monthKey, files = [], existingPhotos = [] },
+  user
+) {
+  if (!tenderId || !monthKey) {
+    throw new Error("Tender and Month are required.");
+  }
+  const fileList = Array.from(files || []).filter(Boolean);
+  if (fileList.length === 0) {
+    throw new Error("Please select at least one attendance photo.");
+  }
+
+  const docId = `${tenderId}_${monthKey}`;
+  const folderPath = `labour/${tenderUniqueId || tenderId || "general"}/attendance/${monthKey}`;
+  const uploaded = [];
+  for (const file of fileList) {
+    const res = await uploadFileToStorage(file, folderPath);
+    uploaded.push({
+      id: `att_photo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      name: res.name,
+      url: res.url,
+      path: res.path,
+      size: res.size,
+      contentType: res.contentType,
+      uploadedAt: res.uploadedAt || new Date().toISOString(),
+      uploadedBy: user?.uid || "",
+      uploadedByName: user?.name || user?.email || "User",
+    });
+  }
+
+  const nextPhotos = [...(existingPhotos || []), ...uploaded];
+  const payload = {
+    tenderId,
+    monthKey,
+    attendancePhotos: nextPhotos,
+    updatedBy: user?.uid || "",
+    updatedByName: user?.name || user?.email || "User",
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    const existing = getLocalDoc(ATTENDANCE_COLLECTION, docId);
+    if (existing) {
+      updateLocalDoc(ATTENDANCE_COLLECTION, docId, payload);
+    } else {
+      insertLocalDoc(ATTENDANCE_COLLECTION, { entries: {}, ...payload }, docId);
+    }
+    return nextPhotos;
+  }
+
+  await setDoc(
+    doc(db, ATTENDANCE_COLLECTION, docId),
+    {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return nextPhotos;
+}
+
+export async function deleteTenderAttendancePhoto(
+  { tenderId, monthKey, photo, existingPhotos = [] },
+  user
+) {
+  if (!tenderId || !monthKey || !photo) {
+    throw new Error("Invalid attendance photo.");
+  }
+  if (photo.path) {
+    await deleteFileFromStorage(photo.path).catch(() => {});
+  }
+  const nextPhotos = (existingPhotos || []).filter((p) =>
+    photo.id ? p.id !== photo.id : p.url !== photo.url
+  );
+  const docId = `${tenderId}_${monthKey}`;
+  const payload = {
+    tenderId,
+    monthKey,
+    attendancePhotos: nextPhotos,
+    updatedBy: user?.uid || "",
+    updatedByName: user?.name || user?.email || "User",
+  };
+
+  if (!isFirebaseConfigured || !db) {
+    const existing = getLocalDoc(ATTENDANCE_COLLECTION, docId);
+    if (existing) {
+      updateLocalDoc(ATTENDANCE_COLLECTION, docId, payload);
+    }
+    return nextPhotos;
+  }
+
+  await setDoc(
+    doc(db, ATTENDANCE_COLLECTION, docId),
+    {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return nextPhotos;
 }
 
 export function subscribeToLabourPosts(callback) {

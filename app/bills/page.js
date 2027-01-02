@@ -8,6 +8,7 @@ import {
   Search,
   FileText,
   Eye,
+  ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
@@ -52,6 +53,7 @@ import {
   subscribeToBillingRecords,
   moveBillToNotReady,
   moveBillToProcess,
+  moveBillToStageBack,
   holdBillRecord,
   sendBillToSupervisor,
   sendBillToDepartment,
@@ -220,12 +222,14 @@ function BillsContent() {
   const rawTab = searchParams?.get("tab") || "all";
   const activeTab = rawTab === "current-bill" ? "not-ready" : rawTab;
   const rawOverdueSub = searchParams?.get("sub") || "pending";
-  const overdueSubTab = OVERDUE_SUBTAB_STAGE_MAP[rawOverdueSub]
-    ? rawOverdueSub
-    : "pending";
-  const chequeSubTab = CHEQUE_SUBTAB_STAGE_MAP[rawOverdueSub]
-    ? rawOverdueSub
-    : "pending";
+  const overdueSubTab =
+    rawOverdueSub === "all" || OVERDUE_SUBTAB_STAGE_MAP[rawOverdueSub]
+      ? rawOverdueSub
+      : "pending";
+  const chequeSubTab =
+    rawOverdueSub === "all" || CHEQUE_SUBTAB_STAGE_MAP[rawOverdueSub]
+      ? rawOverdueSub
+      : "pending";
   const monthParam = searchParams?.get("month") || "";
 
   const [records, setRecords] = useState([]);
@@ -358,6 +362,7 @@ function BillsContent() {
       if (activeTab === "overdue-time") {
         const linked = tenderMap[r.tenderId] || null;
         if (!getBillDateOverdueInfo(r, linked, getTodayISO())) return false;
+        if (overdueSubTab === "all") return true;
         const stage = r.overdueTimeStage || OVERDUE_TIME_STAGE.PENDING;
         const expectedStage = OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab];
         if (expectedStage) {
@@ -375,6 +380,7 @@ function BillsContent() {
         ) {
           return false;
         }
+        if (chequeSubTab === "all") return true;
         const stage = r.chequeOverdueStage || OVERDUE_TIME_STAGE.PENDING;
         const expectedStage = CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab];
         if (expectedStage) {
@@ -535,10 +541,12 @@ function BillsContent() {
 
   const activeCallingStageLabel = useMemo(() => {
     if (activeTab === "overdue-time") {
+      if (overdueSubTab === "all") return "All Overdue";
       const stageKey = OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab];
       return stageKey ? OVERDUE_TIME_STAGE_LABELS[stageKey] : "Bill Date Over Due";
     }
     if (activeTab === "cheque-overdue") {
+      if (chequeSubTab === "all") return "All Cheque Overdue";
       const stageKey = CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab];
       return stageKey ? OVERDUE_TIME_STAGE_LABELS[stageKey] : "Cheque Receive Overdue";
     }
@@ -675,6 +683,46 @@ function BillsContent() {
       `${selectedBills.length} bill(s) sent to Bill Process.`,
       "Failed to send to Bill Process."
     );
+
+  const BACK_STAGE_CONFIG = {
+    "not-ready": {
+      nextStatus: BILL_STATUS.BILL_PENDING,
+      targetLabel: "26 Report All Month",
+    },
+    process: {
+      nextStatus: BILL_STATUS.BILL_NOT_READY,
+      targetLabel: "Bill Not Ready",
+    },
+    hold: {
+      nextStatus: BILL_STATUS.BILL_PROCESS,
+      targetLabel: "Bill Process",
+    },
+    supervisor: {
+      nextStatus: BILL_STATUS.BILL_HOLD,
+      targetLabel: "Bill Office Hold",
+    },
+    sent: {
+      nextStatus: BILL_STATUS.BILL_SUPERVISOR,
+      targetLabel: "Send to Supervisor",
+    },
+  };
+
+  const activeBackConfig = BACK_STAGE_CONFIG[activeTab] || null;
+
+  const handleDirectMoveBack = () => {
+    if (!activeBackConfig) return;
+    return runBatchTransition(
+      (bill) =>
+        moveBillToStageBack(
+          bill,
+          activeBackConfig.nextStatus,
+          activeBackConfig.targetLabel,
+          userProfile
+        ),
+      `${selectedBills.length} bill(s) moved back to ${activeBackConfig.targetLabel}.`,
+      `Failed to move back to ${activeBackConfig.targetLabel}.`
+    );
+  };
 
   const getEffectiveBillAmount = (bill) => {
     const draftKey = `${bill.id}:billAmount`;
@@ -1225,6 +1273,14 @@ function BillsContent() {
 
   const overdueSubTabs = [
     {
+      key: "all",
+      stageKey: null,
+      label: "All Overdue",
+      btnClass: "bg-slate-700 hover:bg-slate-800",
+      count: overdueTimeCounts.total,
+      ...overdueTabColors,
+    },
+    {
       key: "pf-esic",
       stageKey: OVERDUE_TIME_STAGE.PF_ESIC,
       label: "1. PF / ESIC (Arti mam)",
@@ -1283,6 +1339,14 @@ function BillsContent() {
   ];
 
   const chequeSubTabs = [
+    {
+      key: "all",
+      stageKey: null,
+      label: "All Overdue",
+      btnClass: "bg-slate-700 hover:bg-slate-800",
+      count: chequeOverdueCounts.total,
+      ...overdueTabColors,
+    },
     {
       key: "calling-1",
       stageKey: OVERDUE_TIME_STAGE.CALLING_1,
@@ -1830,9 +1894,13 @@ function BillsContent() {
                 : activeTab === "received"
                 ? "No tenders in Payment Receive"
                 : activeTab === "cheque-overdue"
-                ? CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]
+                ? chequeSubTab === "all"
+                  ? "No Cheque Receive Overdue tenders"
+                  : CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]
                   ? `No tenders in ${OVERDUE_TIME_STAGE_LABELS[CHEQUE_SUBTAB_STAGE_MAP[chequeSubTab]]}`
                   : "No Cheque Receive Overdue tenders"
+                : overdueSubTab === "all"
+                ? "No Bill Date Over Due tenders"
                 : OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]
                 ? `No tenders in ${OVERDUE_TIME_STAGE_LABELS[OVERDUE_SUBTAB_STAGE_MAP[overdueSubTab]]}`
                 : "No Bill Date Over Due tenders"
@@ -1855,10 +1923,37 @@ function BillsContent() {
                 : activeTab === "cheque-overdue"
                 ? chequeSubTab === "pending"
                   ? "Bills sent to Bill Department Send whose Cheque Receive Date has passed appear here."
+                  : chequeSubTab === "all"
+                  ? "No overdue cheque receive bills found."
                   : "Select tenders in Cheque Receive Overdue and send them here."
                 : overdueSubTab === "pending"
                 ? "Select tenders using checkboxes in Bill Date Over Due and send them to PF / ESIC, GST, Editing, or Calling boxes."
+                : overdueSubTab === "all"
+                ? "No bill date overdue tenders found."
                 : "Select tenders in Bill Date Over Due and send them here."
+            }
+            action={
+              activeTab === "overdue-time" &&
+              overdueSubTab !== "all" &&
+              overdueTimeCounts.total > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setOverdueSubTab("all")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#063b2b] hover:bg-[#0b5a41] text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <span>View All Overdue ({overdueTimeCounts.total})</span>
+                </button>
+              ) : activeTab === "cheque-overdue" &&
+                chequeSubTab !== "all" &&
+                chequeOverdueCounts.total > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setChequeSubTab("all")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#063b2b] hover:bg-[#0b5a41] text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <span>View All Overdue ({chequeOverdueCounts.total})</span>
+                </button>
+              ) : null
             }
           />
         ) : activeTab === "received" && !monthParam ? (
@@ -2546,7 +2641,7 @@ function BillsContent() {
         {activeTab === "overdue-time" && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
             {overdueSubTabs
-              .filter((sub) => sub.key !== overdueSubTab)
+              .filter((sub) => sub.stageKey && sub.key !== overdueSubTab)
               .map((sub) => (
                 <button
                   key={sub.key}
@@ -2587,6 +2682,20 @@ function BillsContent() {
             !monthParam
           ) && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-wrap items-center gap-2.5">
+            {activeBackConfig && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDirectMoveBack}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold uppercase tracking-wide rounded-lg shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>
+                  BACK TO {activeBackConfig.targetLabel}{" "}
+                  {selectedBills.length > 0 ? `(${selectedBills.length})` : ""}
+                </span>
+              </button>
+            )}
             {activeTab === "all" && (
               <button
                 type="button"
@@ -2666,7 +2775,7 @@ function BillsContent() {
               <>
                 {activeTab === "cheque-overdue" &&
                   chequeSubTabs
-                    .filter((sub) => sub.key !== chequeSubTab)
+                    .filter((sub) => sub.stageKey && sub.key !== chequeSubTab)
                     .map((sub) => (
                       <button
                         key={sub.key}

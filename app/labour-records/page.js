@@ -20,7 +20,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import { BILL_STATUS, USER_ROLES } from "@/constants/tenderConstants";
 import { subscribeToBillingRecords } from "@/services/billingService";
 import { subscribeToTenders } from "@/services/tenderService";
-import { subscribeToLabourRecords } from "@/services/labourService";
+import {
+  isLabourPfApplicable,
+  subscribeToLabourRecords,
+} from "@/services/labourService";
 import { formatMonthLabel, getCurrentMonthKey } from "@/utils/formatters";
 
 function LabourRecordsContent() {
@@ -111,13 +114,21 @@ function LabourRecordsContent() {
     return months[0] || "";
   }, [monthParam, scopedSentBills]);
 
-  const labourCountByTender = useMemo(() => {
-    const counts = {};
+  const labourStatsByTender = useMemo(() => {
+    const map = {};
     labourRecords.forEach((r) => {
       if (!r.tenderId) return;
-      counts[r.tenderId] = (counts[r.tenderId] || 0) + 1;
+      if (!map[r.tenderId]) {
+        map[r.tenderId] = { total: 0, pf: 0, nonPf: 0 };
+      }
+      map[r.tenderId].total += 1;
+      if (isLabourPfApplicable(r)) {
+        map[r.tenderId].pf += 1;
+      } else {
+        map[r.tenderId].nonPf += 1;
+      }
     });
-    return counts;
+    return map;
   }, [labourRecords]);
 
   const monthScopedBills = useMemo(() => {
@@ -129,7 +140,8 @@ function LabourRecordsContent() {
     const seen = new Set();
     const list = [];
     monthScopedBills.forEach((b) => {
-      const count = labourCountByTender[b.tenderId] || 0;
+      const stats = labourStatsByTender[b.tenderId];
+      const count = stats?.total || 0;
       if (count <= 0 || seen.has(b.tenderId)) return;
       seen.add(b.tenderId);
       const linked = tenderMap[b.tenderId];
@@ -141,6 +153,8 @@ function LabourRecordsContent() {
         dept,
         loc,
         count,
+        pf: stats.pf,
+        nonPf: stats.nonPf,
       });
     });
     return list.sort((a, b) =>
@@ -150,7 +164,7 @@ function LabourRecordsContent() {
         { numeric: true, sensitivity: "base" }
       )
     );
-  }, [monthScopedBills, labourCountByTender, tenderMap]);
+  }, [monthScopedBills, labourStatsByTender, tenderMap]);
 
   const effectiveLabourFilter =
     selectedLabourFilter === "ALL" ||
@@ -164,7 +178,7 @@ function LabourRecordsContent() {
     return monthScopedBills
       .filter((b) => {
         if (effectiveLabourFilter === "ADDED") {
-          if ((labourCountByTender[b.tenderId] || 0) <= 0) return false;
+          if ((labourStatsByTender[b.tenderId]?.total || 0) <= 0) return false;
         } else if (effectiveLabourFilter !== "ALL") {
           if (b.tenderId !== effectiveLabourFilter) return false;
         }
@@ -195,15 +209,23 @@ function LabourRecordsContent() {
           { numeric: true, sensitivity: "base" }
         );
       });
-  }, [monthScopedBills, effectiveLabourFilter, labourCountByTender, search, tenderMap]);
+  }, [monthScopedBills, effectiveLabourFilter, labourStatsByTender, search, tenderMap]);
 
-  const totalFilteredLabour = useMemo(
+  const totalFilteredStats = useMemo(
     () =>
       filtered.reduce(
-        (sum, b) => sum + (labourCountByTender[b.tenderId] || 0),
-        0
+        (acc, b) => {
+          const st = labourStatsByTender[b.tenderId];
+          if (st) {
+            acc.total += st.total;
+            acc.pf += st.pf;
+            acc.nonPf += st.nonPf;
+          }
+          return acc;
+        },
+        { total: 0, pf: 0, nonPf: 0 }
       ),
-    [filtered, labourCountByTender]
+    [filtered, labourStatsByTender]
   );
 
   const effectivePageSize = resolvePageSize(pageSize, filtered.length);
@@ -266,7 +288,7 @@ function LabourRecordsContent() {
                   return (
                     <option key={opt.tenderId} value={opt.tenderId}>
                       {idx + 1}. {opt.tenderUniqueId} - {deptLabel}
-                      {opt.loc ? ` (${opt.loc})` : ""} [{opt.count} Labour]
+                      {opt.loc ? ` (${opt.loc})` : ""} [{opt.count} Labour | PF:{opt.pf} Non-PF:{opt.nonPf}]
                     </option>
                   );
                 })}
@@ -325,7 +347,10 @@ function LabourRecordsContent() {
                     <td className="text-center">TOTAL</td>
                     <td colSpan={5}>{filtered.length} Tender(s)</td>
                     <td className="text-center whitespace-nowrap">
-                      {totalFilteredLabour} Labour
+                      <div>{totalFilteredStats.total} Labour</div>
+                      <div className="text-[10px] font-bold text-[#063b2b]">
+                        PF: {totalFilteredStats.pf} • Non-PF: {totalFilteredStats.nonPf}
+                      </div>
                     </td>
                     <td />
                   </tr>
@@ -373,14 +398,24 @@ function LabourRecordsContent() {
                           </div>
                         </td>
                         <td className="text-center whitespace-nowrap">
-                          {(labourCountByTender[b.tenderId] || 0) > 0 ? (
-                            <span
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#063b2b] border border-emerald-300 text-[11px] font-bold"
-                              title="Total Added Labour"
-                            >
-                              <Users className="h-3 w-3 text-[#0b6e4f]" />
-                              {labourCountByTender[b.tenderId]} Labour
-                            </span>
+                          {(labourStatsByTender[b.tenderId]?.total || 0) > 0 ? (
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#063b2b] border border-emerald-300 text-[11px] font-bold"
+                                title="Total Added Labour"
+                              >
+                                <Users className="h-3 w-3 text-[#0b6e4f]" />
+                                {labourStatsByTender[b.tenderId].total} Labour
+                              </span>
+                              <div className="flex items-center gap-1 text-[10px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                  PF: {labourStatsByTender[b.tenderId].pf}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">
+                                  Non-PF: {labourStatsByTender[b.tenderId].nonPf}
+                                </span>
+                              </div>
+                            </div>
                           ) : (
                             <span className="text-xs text-slate-400 font-medium">
                               -

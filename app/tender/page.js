@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -13,9 +12,6 @@ import {
   Building2,
   Users,
   Landmark,
-  Briefcase,
-  UserCog,
-  Settings,
   ArrowRight,
   User,
   Check,
@@ -36,7 +32,7 @@ import { getPartnerFirmIds } from "@/services/partnerService";
 
 export default function TenderHubPage() {
   const router = useRouter();
-  const { userProfile, isAdmin, canViewReports } = useAuth();
+  const { userProfile } = useAuth();
   const toast = useToast();
   const role = userProfile?.role || USER_ROLES.EMPLOYEE;
   const { partners, firms, loading } = useMasters({ activeOnly: true });
@@ -205,108 +201,6 @@ export default function TenderHubPage() {
             Tender <span className="mx-1">&gt;</span>{" "}
             <span className="text-slate-700 font-semibold">Main Hub</span>
           </div>
-        </div>
-
-        {/* Green Banner Card */}
-        <div className="rounded-xl bg-gradient-to-r from-[#0a824c] via-[#0c9356] to-[#11a362] text-white px-5 py-4 shadow-sm space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-white shrink-0" />
-                <h2 className="text-base font-bold tracking-tight">
-                  Tender Master &amp; Fight Hub
-                </h2>
-              </div>
-              <p className="text-xs text-emerald-50/95">
-                Step 1: Select a Tender Sub-Menu, Step 2: Select a Partner, Step 3: Select a Firm to open.
-              </p>
-              <div className="pt-1 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!activeSubMenu || !selectedPartner || !selectedFirm}
-                  onClick={() => navigateToSubMenu(activeSubMenu)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#063b2b] hover:bg-emerald-50 text-xs font-bold shadow-xs transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  <span>
-                    {activeSubMenu
-                      ? `Open ${activeSubMenu.label}`
-                      : "Select Menu, Partner & Firm"}
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white/15 border border-white/25 rounded-lg px-3.5 py-2.5 text-xs space-y-1 w-full sm:w-auto sm:min-w-[250px]">
-              <p>
-                <span className="text-emerald-100">Sub-Menu:</span>{" "}
-                <span className="font-bold text-amber-300">
-                  {activeSubMenu?.label || "-"}
-                </span>
-              </p>
-              <p>
-                <span className="text-emerald-100">Partner:</span>{" "}
-                <span className="font-semibold text-white">
-                  {selectedPartner ? selectedPartner.partnerName : "Not Selected"}
-                </span>
-              </p>
-              <p>
-                <span className="text-emerald-100">Firm:</span>{" "}
-                <span className="font-semibold text-white">
-                  {selectedFirm ? selectedFirm.firmName : "Click firm to open"}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Admin / Masters Strip */}
-          {canViewReports && (
-            <div className="pt-2.5 border-t border-white/20 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="text-emerald-100 font-semibold uppercase tracking-wide mr-1">
-                Masters &amp; Admin:
-              </span>
-              <Link
-                href="/masters/firms"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-              >
-                <Building2 className="h-3 w-3" /> Firms
-              </Link>
-              <Link
-                href="/masters/partners"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-              >
-                <Users className="h-3 w-3" /> Partners
-              </Link>
-              <Link
-                href="/masters/departments"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-              >
-                <Landmark className="h-3 w-3" /> Departments
-              </Link>
-              <Link
-                href="/masters/work-types"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-              >
-                <Briefcase className="h-3 w-3" /> Work Types
-              </Link>
-              {isAdmin && (
-                <>
-                  <Link
-                    href="/users"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-                  >
-                    <UserCog className="h-3 w-3" /> Staff
-                  </Link>
-                  <Link
-                    href="/settings"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium"
-                  >
-                    <Settings className="h-3 w-3" /> Settings
-                  </Link>
-                </>
-              )}
-            </div>
-          )}
         </div>
 
         {/* 3-Column Selection Layout */}

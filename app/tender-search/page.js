@@ -33,6 +33,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useMasters } from "@/hooks/useMasters";
+import { openDocumentUrl } from "@/services/storageService";
 import { TENDER_STATUS } from "@/constants/tenderConstants";
 import {
   subscribeToTenders,
@@ -441,15 +442,14 @@ export default function TenderSearchPage() {
                         <div className="flex items-center gap-1.5">
                           <span>{t.tenderNumber}</span>
                           {t.documentUrl && (
-                            <a
-                              href={t.documentUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Open Tender PDF"
+                            <button
+                              type="button"
+                              onClick={() => openDocumentUrl(t.documentUrl)}
+                              title={t.documentName || "Open Tender Photo / PDF"}
                               className="text-[#0b6e4f] hover:text-[#063b2b]"
                             >
                               <FileText className="h-3.5 w-3.5" />
-                            </a>
+                            </button>
                           )}
                         </div>
                       </td>

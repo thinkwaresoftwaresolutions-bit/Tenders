@@ -347,6 +347,26 @@ export async function moveBillToProcess(
   );
 }
 
+export async function moveBillToStageBack(
+  bill,
+  nextStatus,
+  stageLabel,
+  user
+) {
+  await transitionBillStage(
+    bill,
+    {
+      nextStatus,
+      dateField: "movedBackDate",
+      remarksField: "movedBackRemarks",
+      actionDate: getTodayISO(),
+      actionLabel: `Moved back to ${stageLabel} (${bill.billingMonthLabel})`,
+      remarks: `Moved back from ${bill.status} to ${stageLabel}`,
+    },
+    user
+  );
+}
+
 export async function sendBillToSupervisor(
   bill,
   { billNumber = "", billDate = "", supervisorDate = "", remarks = "" } = {},

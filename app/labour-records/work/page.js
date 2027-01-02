@@ -34,6 +34,7 @@ import { getTenderById } from "@/services/tenderService";
 import {
   LABOUR_STAGE,
   getLabourStage,
+  isLabourPfApplicable,
   getMissingJoiningFields,
   hasAnyLabourJoiningInput,
   isLabourFormComplete,
@@ -370,6 +371,7 @@ function LabourWorkContent() {
   const [savingForm, setSavingForm] = useState(false);
 
   const [search, setSearch] = useState("");
+  const [pfFilter, setPfFilter] = useState("ALL");
 
   const [leftModalWorkers, setLeftModalWorkers] = useState([]);
   const [selectedCurrentIds, setSelectedCurrentIds] = useState([]);
@@ -563,13 +565,14 @@ function LabourWorkContent() {
 
   const switchTab = (tabKey) => {
     setSearch("");
+    setPfFilter("ALL");
     setSelectedCurrentIds([]);
     const mQuery = monthParam ? `&month=${monthParam}` : "";
     router.push(`/labour-records/work?tenderId=${tenderId}${mQuery}&tab=${tabKey}`);
   };
 
-  const activeStageRows = useMemo(() => {
-    const base =
+  const tabBaseRows = useMemo(
+    () =>
       activeTab === "joining" || activeTab === "ledger"
         ? labourList
         : activeTab === "due"
@@ -578,10 +581,29 @@ function LabourWorkContent() {
         ? currentLabour
         : activeTab === "left"
         ? leftLabour
-        : [];
+        : [],
+    [activeTab, labourList, dueLabour, currentLabour, leftLabour]
+  );
+
+  const tabPfCounts = useMemo(() => {
+    const pf = tabBaseRows.filter((r) => isLabourPfApplicable(r)).length;
+    return {
+      total: tabBaseRows.length,
+      pf,
+      nonPf: tabBaseRows.length - pf,
+    };
+  }, [tabBaseRows]);
+
+  const activeStageRows = useMemo(() => {
+    const pfScoped =
+      pfFilter === "PF"
+        ? tabBaseRows.filter((r) => isLabourPfApplicable(r))
+        : pfFilter === "NON_PF"
+        ? tabBaseRows.filter((r) => !isLabourPfApplicable(r))
+        : tabBaseRows;
     const q = search.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
+    if (!q) return pfScoped;
+    return pfScoped.filter(
       (r) =>
         String(r.serialNumber || "").includes(q) ||
         (r.labourName || "").toLowerCase().includes(q) ||
@@ -595,7 +617,15 @@ function LabourWorkContent() {
         (r.bankAccountNo || "").toLowerCase().includes(q) ||
         (r.ifscCode || "").toLowerCase().includes(q)
     );
-  }, [activeTab, labourList, dueLabour, currentLabour, leftLabour, search]);
+  }, [tabBaseRows, pfFilter, search]);
+
+  const activeFilteredPfCounts = useMemo(() => {
+    const pf = activeStageRows.filter((r) => isLabourPfApplicable(r)).length;
+    return {
+      pf,
+      nonPf: activeStageRows.length - pf,
+    };
+  }, [activeStageRows]);
 
   const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
@@ -1071,15 +1101,52 @@ function LabourWorkContent() {
           activeTab === "left") && (
           <div className="space-y-3">
             <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[220px] max-w-md">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search S.No, Name, UAN, PF, ESIC, Adhar, Mobile, Account, Post..."
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-                />
+              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search S.No, Name, UAN, PF, ESIC, Adhar, Mobile, Account, Post..."
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                  />
+                </div>
+                <div className="inline-flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("ALL")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "ALL"
+                        ? "bg-[#063b2b] text-white border-[#063b2b]"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    All ({tabPfCounts.total})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("PF")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "PF"
+                        ? "bg-[#0b6e4f] text-white border-[#063b2b]"
+                        : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100"
+                    }`}
+                  >
+                    PF ({tabPfCounts.pf})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("NON_PF")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "NON_PF"
+                        ? "bg-slate-700 text-white border-slate-800"
+                        : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
+                    }`}
+                  >
+                    Non PF ({tabPfCounts.nonPf})
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1245,7 +1312,9 @@ function LabourWorkContent() {
                             {activeTab === "current" && <td />}
                             <td>TOTAL</td>
                             <td colSpan={14}>
-                              {activeStageRows.length} Labour(s)
+                              {activeStageRows.length} Labour(s) • PF:{" "}
+                              {activeFilteredPfCounts.pf} • Non PF:{" "}
+                              {activeFilteredPfCounts.nonPf}
                             </td>
                             <td className="text-right whitespace-nowrap">
                               {formatCurrency(stageTotals.earned)}
@@ -1546,15 +1615,52 @@ function LabourWorkContent() {
         {activeTab === "ledger" && (
           <div className="space-y-3">
             <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[220px] max-w-md">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search S.No, Name, Post, Account, Mobile..."
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
-                />
+              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search S.No, Name, Post, Account, Mobile..."
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b6e4f]"
+                  />
+                </div>
+                <div className="inline-flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("ALL")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "ALL"
+                        ? "bg-[#063b2b] text-white border-[#063b2b]"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    All ({tabPfCounts.total})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("PF")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "PF"
+                        ? "bg-[#0b6e4f] text-white border-[#063b2b]"
+                        : "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100"
+                    }`}
+                  >
+                    PF ({tabPfCounts.pf})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPfFilter("NON_PF")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      pfFilter === "NON_PF"
+                        ? "bg-slate-700 text-white border-slate-800"
+                        : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
+                    }`}
+                  >
+                    Non PF ({tabPfCounts.nonPf})
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-slate-600">

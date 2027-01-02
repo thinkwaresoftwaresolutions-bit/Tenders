@@ -5,22 +5,25 @@ import { getFirms } from "@/services/firmService";
 import { getPartners } from "@/services/partnerService";
 import { getDepartments } from "@/services/departmentService";
 import { getWorkTypes } from "@/services/workTypeService";
+import { getBranches } from "@/services/branchService";
 
 export function useMasters({ activeOnly = true } = {}) {
   const [firms, setFirms] = useState([]);
   const [partners, setPartners] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [workTypes, setWorkTypes] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchMasters = useCallback(async () => {
-    const [f, p, d, w] = await Promise.all([
+    const [f, p, d, w, b] = await Promise.all([
       getFirms({ activeOnly }),
       getPartners({ activeOnly }),
       getDepartments({ activeOnly }),
       getWorkTypes({ activeOnly }),
+      getBranches({ activeOnly }),
     ]);
-    return { f, p, d, w };
+    return { f, p, d, w, b };
   }, [activeOnly]);
 
   const reload = useCallback(async () => {
@@ -31,6 +34,7 @@ export function useMasters({ activeOnly = true } = {}) {
       setPartners(res.p);
       setDepartments(res.d);
       setWorkTypes(res.w);
+      setBranches(res.b);
     } catch (err) {
       console.error("Failed to load masters:", err);
     } finally {
@@ -47,6 +51,7 @@ export function useMasters({ activeOnly = true } = {}) {
           setPartners(res.p);
           setDepartments(res.d);
           setWorkTypes(res.w);
+          setBranches(res.b);
         }
       })
       .catch((err) => console.error("Failed to load masters:", err))
@@ -58,5 +63,5 @@ export function useMasters({ activeOnly = true } = {}) {
     };
   }, [fetchMasters]);
 
-  return { firms, partners, departments, workTypes, loading, reload };
+  return { firms, partners, departments, workTypes, branches, loading, reload };
 }
